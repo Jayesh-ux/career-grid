@@ -3,7 +3,7 @@ import { MatchBadge, MatchBreakdown } from '@/components/matching/MatchBadge';
 import { SortToggle } from '@/components/matching/SortToggle';
 import type { MatchSort } from '@/lib/matching';
 import { Link } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { Download, Loader2, Plus, Search, Star, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -37,6 +37,16 @@ const STAGE_STYLE: Record<SourcedStage, string> = {
   REJECTED: 'bg-destructive/10 text-destructive border-transparent',
 };
 const stageLabel = (s: SourcedStage) => SOURCED_STAGES.find((x) => x.value === s)?.label ?? s;
+
+/**
+ * A sourced change shows up in three places: the job's Sourced tab and All applicants
+ * (['sourced', …]) and the talent drawer's Jobs list (['talent', 'sourced-for', id]).
+ * Refreshing only the first left the drawer stale for up to five minutes.
+ */
+function refreshSourced(queryClient: QueryClient) {
+  queryClient.invalidateQueries({ queryKey: ['sourced'] });
+  queryClient.invalidateQueries({ queryKey: ['talent', 'sourced-for'] });
+}
 
 /** A job's "Sourced" tab: people the company put forward from its talent pool. */
 export function SourcedPanel({ jobId, sort = 'match', onSortChange }: { jobId: number; sort?: MatchSort; onSortChange?: (s: MatchSort) => void }) {
@@ -103,12 +113,12 @@ function SourcedCard({ jobId, row }: { jobId: number; row: SourcedCandidate }) {
   const [matchOpen, setMatchOpen] = useState(false);
   const update = useMutation({
     mutationFn: (changes: Parameters<typeof updateSourced>[1]) => updateSourced(row.id, changes),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['sourced'] }),
+    onSuccess: () => refreshSourced(queryClient),
     onError: (e) => showToast.error(getApiErrorMessage(e, 'Could not save')),
   });
   const remove = useMutation({
     mutationFn: () => removeSourced(row.id),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['sourced'] }); showToast.success(`${c.fullName} removed from this job`); },
+    onSuccess: () => { refreshSourced(queryClient); showToast.success(`${c.fullName} removed from this job`); },
     onError: (e) => showToast.error(getApiErrorMessage(e, 'Could not remove')),
   });
 
@@ -176,12 +186,16 @@ function PoolPicker({ jobId, open, onOpenChange, alreadyIn }: { jobId: number; o
   useEffect(() => { const t = setTimeout(() => setQ(search.trim()), 300); return () => clearTimeout(t); }, [search]);
   useEffect(() => { if (!open) { setPicked(new Set()); setSearch(''); } }, [open]);
 
-  const { data, isLoading } = useQuery({ queryKey: ['talent', 'list', q, 0, 'picker'], queryFn: () => searchTalent(q, 0, 50), enabled: open });
-  const people = (data?.content ?? []).filter((p) => !alreadyIn.has(p.id));
+  // Always fetch fresh when the picker opens: names and the pool change on another page.
+  const { data, isLoading } = useQuery({ queryKey: ['talent', 'list', q, 0, 'picker'], queryFn: () => searchTalent(q, 0, 50), enabled: open, staleTime: 0 });
+  // People already on the job stay in the list, ticked and disabled, so a search for them
+  // never comes back as "No one matches".
+  const people = data?.content ?? [];
+  const addable = people.filter((p) => !alreadyIn.has(p.id));
   const add = useMutation({
     mutationFn: () => addSourcedToJob(jobId, [...picked]),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['sourced'] });
+      refreshSourced(queryClient);
       showToast.success(`Added ${picked.size} ${picked.size === 1 ? 'person' : 'people'} to this job`);
       onOpenChange(false);
     },
@@ -211,22 +225,33 @@ function PoolPicker({ jobId, open, onOpenChange, alreadyIn }: { jobId: number; o
             <div className="p-6 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin" /></div>
           ) : people.length === 0 ? (
             <p className="p-6 text-center text-sm text-muted-foreground">
-              {q ? 'No one matches.' : <>Everyone in your pool is already on this job, or the pool is empty. <Link to="/company/talent" className="text-foreground link-draw">Open the talent pool</Link>.</>}
+              {q ? 'No one in your pool matches.' : <>Your talent pool is empty. <Link to="/company/talent" className="text-foreground link-draw">Open the talent pool</Link> to add people.</>}
             </p>
           ) : (
+            <>
+            {addable.length === 0 && (
+              <p className="border-b border-border px-3 py-2 text-xs text-muted-foreground">
+                {q ? 'Everyone who matches is already on this job.' : 'Everyone in your pool is already on this job.'}
+              </p>
+            )}
             <ul className="divide-y divide-border">
-              {people.map((p) => (
-                <li key={p.id}>
-                  <label className="flex cursor-pointer items-center gap-3 px-3 py-2.5 hover:bg-muted/50">
-                    <Checkbox checked={picked.has(p.id)} onCheckedChange={() => toggle(p.id)} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block font-medium">{p.fullName}</span>
-                      <span className="block truncate text-xs text-muted-foreground">{[p.currentTitle, p.location].filter(Boolean).join(' · ') || formatMobile(p.mobile)}</span>
-                    </span>
-                  </label>
-                </li>
-              ))}
+              {people.map((p) => {
+                const onJob = alreadyIn.has(p.id);
+                return (
+                  <li key={p.id}>
+                    <label className={`flex items-center gap-3 px-3 py-2.5 ${onJob ? 'cursor-default opacity-70' : 'cursor-pointer hover:bg-muted/50'}`}>
+                      <Checkbox checked={onJob || picked.has(p.id)} disabled={onJob} onCheckedChange={() => toggle(p.id)} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-medium">{p.fullName}</span>
+                        <span className="block truncate text-xs text-muted-foreground">{[p.currentTitle, p.location].filter(Boolean).join(' · ') || formatMobile(p.mobile)}</span>
+                      </span>
+                      {onJob && <span className="shrink-0 text-xs text-muted-foreground">Already on this job</span>}
+                    </label>
+                  </li>
+                );
+              })}
             </ul>
+            </>
           )}
         </div>
         <DialogFooter>
