@@ -44,6 +44,8 @@ export interface CompanySubscription {
   status: SubscriptionStatus;
   amountPaid: number | null;
   paymentMethod: string | null;
+  /** Bookkeeping note for an off-platform payment. */
+  paymentNote?: string | null;
   transactionId: string | null;
   createdAt: string;
   activeSeats: number | null;

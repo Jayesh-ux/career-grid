@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { contactHref } from '@/lib/contact';
 import { useNavigate } from 'react-router-dom';
 import { BadgeCheck, Loader2, ShieldAlert, Users } from 'lucide-react';
 import Header from '@/components/Header';
@@ -16,7 +17,6 @@ import {
 } from '@/components/ui/select';
 import { useAuth } from '@/context/AuthContext';
 import {
-  useCancelSubscription,
   useCompanyEmployers,
   useCompanySubscription,
   useCompanySubscriptionHistory,
@@ -58,7 +58,6 @@ export function CompanySeatsPage() {
   const grant = useGrantSeat();
   const revoke = useRevokeSeat();
   const verify = useVerifyEmployer();
-  const cancel = useCancelSubscription();
   const { data: history = [] } = useCompanySubscriptionHistory(companyId);
   const { data: entitlement } = useMyEntitlement(isAuthenticated);
   const [showHistory, setShowHistory] = useState(false);
@@ -89,21 +88,6 @@ export function CompanySeatsPage() {
     }
   };
 
-  const cancelPlan = async () => {
-    if (!subscription) return;
-    if (
-      !window.confirm(
-        `Cancel the ${subscription.plan.planName} plan? Every seat is released straight away and your recruiters drop to the FREE plan (3 active jobs each).`
-      )
-    )
-      return;
-    try {
-      await cancel.mutateAsync(subscription.subscriptionId);
-      showToast.success('Plan cancelled. Everyone is now on FREE.');
-    } catch (error) {
-      showToast.error(getApiErrorMessage(error, 'Could not cancel the plan'));
-    }
-  };
 
   if (companiesLoading) {
     return (
@@ -204,21 +188,18 @@ export function CompanySeatsPage() {
                   </p>
                 </div>
                 <div className="flex items-end gap-2 ml-auto">
-                  <Button size="sm" variant="outline" onClick={() => navigate('/pricing')}>
-                    Change plan
-                  </Button>
-                  <Button size="sm" variant="ghost" className="text-destructive" disabled={cancel.isPending} onClick={cancelPlan}>
-                    {cancel.isPending && <Loader2 className="mr-2 h-3 w-3 animate-spin" />}
-                    Cancel plan
+                  {/* Plans are managed by the CareerGrid team; there's no self-serve change or cancel. */}
+                  <Button size="sm" variant="outline" asChild>
+                    <a href={contactHref({ topic: 'change', plan: subscription.plan?.planName })}>Change or cancel plan</a>
                   </Button>
                 </div>
               </div>
             ) : (
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <p className="text-muted-foreground">
-                  This company has no active subscription, so everyone is on the FREE plan.
+                  This company has no active plan, so everyone is on FREE. Plans are set up by the CareerGrid team.
                 </p>
-                <Button onClick={() => navigate('/pricing')}>View plans</Button>
+                <Button asChild><a href={contactHref({ topic: 'plan' })}>Contact us</a></Button>
               </div>
             )}
             {history.length > 0 && (
@@ -281,7 +262,7 @@ export function CompanySeatsPage() {
                     className="flex flex-col md:flex-row md:items-center justify-between gap-3 rounded-lg border p-4"
                   >
                     <div>
-                      <p className="font-medium flex items-center gap-2">
+                      <div className="font-medium flex flex-wrap items-center gap-2">
                         {employer.contactPersonName || `Employer #${employer.employerId}`}
                         {employer.isVerified ? (
                           <Badge className="bg-success/10 text-success">
@@ -299,7 +280,7 @@ export function CompanySeatsPage() {
                             // the recruiter is unverified — say so rather than implying access.
                             <Badge variant="destructive">Seat suspended</Badge>
                           ))}
-                      </p>
+                      </div>
                       <p className="text-sm text-muted-foreground">
                         {employer.contactPersonDesignation || employer.companyName}
                       </p>

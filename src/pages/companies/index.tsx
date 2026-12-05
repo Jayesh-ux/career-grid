@@ -11,6 +11,7 @@
  * It also logs the raw response (remove the console.log when confirmed).
  */
 
+import { contactHref } from '@/lib/contact';
 import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toArray } from '@/lib/pagination';
@@ -70,8 +71,8 @@ export function CompaniesListPage() {
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-4xl sm:text-[2.75rem] leading-[1.1]">Companies</h1>
         {canRegisterCompany && (
-          // Companies are registered as part of the employer profile set-up.
-          <Button onClick={() => navigate('/profile/employer/me')}>Register your company</Button>
+          // Companies are onboarded by the CareerGrid team.
+          <Button variant="outline" asChild><a href={contactHref({ topic: 'listing' })}>List your company</a></Button>
         )}
       </div>
 

@@ -67,6 +67,7 @@ import { humanizeEnum } from '@/lib/jobDisplay';
 import { showToast } from '@/components/Toast';
 import { getApiErrorMessage } from '@/lib/apiClient';
 import { useAuth } from '@/context/AuthContext';
+import { EditPlanDialog, OnboardCompanyDialog, ResendInviteDialog, StartPlanDialog } from '@/components/admin/PlanDialogs';
 
 const SECTIONS = [
   { to: '', label: 'Overview', icon: BarChart3 },
@@ -330,6 +331,9 @@ function CompaniesSection() {
   const [verified, setVerified] = useState('all');
   const [page, setPage] = useState(0);
   const [drillDown, setDrillDown] = useState<AdminCompany | null>(null);
+  const [onboarding, setOnboarding] = useState(false);
+  const [planFor, setPlanFor] = useState<AdminCompany | null>(null);
+  const [inviteFor, setInviteFor] = useState<AdminCompany | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ['admin', 'companies', q, verified, page],
@@ -342,7 +346,7 @@ function CompaniesSection() {
     queryFn: () => getCurrentPlans(ids),
     enabled: ids.length > 0,
   });
-  const adminIds = [...new Set(companies.map((c) => c.adminUserId))];
+  const adminIds = [...new Set(companies.map((c) => c.adminUserId).filter((id): id is number => id != null))];
   const { data: admins = {} } = useQuery({
     queryKey: ['admin', 'users-by-ids', adminIds],
     queryFn: () => getUsersByIds(adminIds),
@@ -361,9 +365,12 @@ function CompaniesSection() {
 
   return (
     <div className="space-y-4">
-      <SearchBar value={q} onChange={(v) => { setQ(v); setPage(0); }} placeholder="Search by name, industry or city">
-        <FilterSelect label="Verification" value={verified} onChange={(v) => { setVerified(v); setPage(0); }} options={[['all', 'All companies'], ['yes', 'Verified'], ['no', 'Not verified']]} />
-      </SearchBar>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <SearchBar value={q} onChange={(v) => { setQ(v); setPage(0); }} placeholder="Search by name, industry or city">
+          <FilterSelect label="Verification" value={verified} onChange={(v) => { setVerified(v); setPage(0); }} options={[['all', 'All companies'], ['yes', 'Verified'], ['no', 'Not verified']]} />
+        </SearchBar>
+        <Button variant="accent" className="shrink-0" onClick={() => setOnboarding(true)}>Onboard a company</Button>
+      </div>
 
       {isLoading ? (
         <Skeleton className="h-64" />
@@ -382,8 +389,20 @@ function CompaniesSection() {
                   <p className="text-xs text-muted-foreground">{[c.industry, c.headquarters, label(c.size)].filter(Boolean).join(' · ')}</p>
                 </td>
                 <td className="py-2">
-                  <p>{admin?.name ?? `User #${c.adminUserId}`}</p>
-                  <p className="text-xs text-muted-foreground">{admin?.email}</p>
+                  {c.adminUserId == null ? (
+                    <>
+                      <p>{c.pendingAdminName ?? 'Not set'}</p>
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                        <span>{c.pendingAdminEmail ?? ''}</span>
+                        {c.pendingAdminEmail && <Badge variant="secondary">Invite pending</Badge>}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p>{admin?.name ?? `User #${c.adminUserId}`}</p>
+                      <p className="text-xs text-muted-foreground">{admin?.email}</p>
+                    </>
+                  )}
                 </td>
                 <td className="py-2 tabular-nums">{c.acceptedRecruiters} / {c.recruiters}</td>
                 <td className="py-2">
@@ -399,6 +418,10 @@ function CompaniesSection() {
                 </td>
                 <td className="py-2 text-muted-foreground">{fmtDate(c.createdAt)}</td>
                 <td className="py-2 text-right whitespace-nowrap">
+                  {c.adminUserId == null && (
+                    <Button size="sm" variant="ghost" onClick={() => setInviteFor(c)}>Resend invite</Button>
+                  )}
+                  <Button size="sm" variant="ghost" onClick={() => setPlanFor(c)}>{plan ? 'Change plan' : 'Start plan'}</Button>
                   <Button size="sm" variant="ghost" onClick={() => setDrillDown(c)}>Team usage</Button>
                   <Button
                     size="sm"
@@ -432,6 +455,13 @@ function CompaniesSection() {
           {drillDown && <TeamUsagePanel companyId={drillDown.companyId} asPlatformAdmin />}
         </DialogContent>
       </Dialog>
+      <OnboardCompanyDialog open={onboarding} onOpenChange={setOnboarding} />
+      <StartPlanDialog
+        company={planFor}
+        currentPlanName={planFor ? (plans as Record<string, any>)[String(planFor.companyId)]?.planName : null}
+        onClose={() => setPlanFor(null)}
+      />
+      <ResendInviteDialog company={inviteFor} onClose={() => setInviteFor(null)} />
     </div>
   );
 }
@@ -445,10 +475,15 @@ function SubscriptionsSection() {
   const [status, setStatus] = useState('ACTIVE');
   const [page, setPage] = useState(0);
   const [cancelling, setCancelling] = useState<{ id: number; company?: string; plan: string } | null>(null);
+  const [editing, setEditing] = useState<{ subscription: any; companyName?: string } | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ['admin', 'subscriptions', status, page],
-    queryFn: () => searchSubscriptions({ status: status === 'ALL' ? undefined : status, page, size: 20 }),
+    queryFn: () => searchSubscriptions(
+      status === 'EXPIRING'
+        ? { expiringWithinDays: 30, page, size: 20 }
+        : { status: status === 'ALL' ? undefined : status, page, size: 20 },
+    ),
   });
   const rows = toArray<{ subscription: any; companyName?: string }>(data);
 
@@ -464,7 +499,7 @@ function SubscriptionsSection() {
 
   return (
     <div className="space-y-4">
-      <FilterSelect label="Status" value={status} onChange={(v) => { setStatus(v); setPage(0); }} options={[['ACTIVE', 'Active'], ['CANCELLED', 'Cancelled'], ['EXPIRED', 'Expired'], ['ALL', 'All']]} />
+      <FilterSelect label="Status" value={status} onChange={(v) => { setStatus(v); setPage(0); }} options={[['ACTIVE', 'Active'], ['EXPIRING', 'Ending within 30 days'], ['CANCELLED', 'Cancelled'], ['EXPIRED', 'Expired'], ['ALL', 'All']]} />
       {isLoading ? (
         <Skeleton className="h-64" />
       ) : (
@@ -479,12 +514,16 @@ function SubscriptionsSection() {
               <td className="py-2 tabular-nums">
                 {s.amountPaid != null ? formatINR(Number(s.amountPaid)) : '—'}
                 {s.paymentMethod && <span className="text-xs text-muted-foreground"> · {humanizeEnum(s.paymentMethod)}</span>}
+                {s.paymentNote && <p className="max-w-[16rem] truncate text-xs text-muted-foreground" title={s.paymentNote}>{s.paymentNote}</p>}
               </td>
-              <td className="py-2 text-right">
+              <td className="py-2 text-right whitespace-nowrap">
                 {s.status === 'ACTIVE' && (
-                  <Button size="sm" variant="outline" className="text-destructive" onClick={() => setCancelling({ id: s.subscriptionId, company: companyName, plan: s.plan?.planName })}>
-                    Cancel
-                  </Button>
+                  <>
+                    <Button size="sm" variant="ghost" onClick={() => setEditing({ subscription: s, companyName })}>Edit</Button>
+                    <Button size="sm" variant="outline" className="text-destructive" onClick={() => setCancelling({ id: s.subscriptionId, company: companyName, plan: s.plan?.planName })}>
+                      Cancel
+                    </Button>
+                  </>
                 )}
               </td>
             </tr>
@@ -501,6 +540,7 @@ function SubscriptionsSection() {
         onClose={() => setCancelling(null)}
         onConfirm={(reason) => cancelling && cancel.mutate({ id: cancelling.id, reason })}
       />
+      <EditPlanDialog subscription={editing?.subscription ?? null} companyName={editing?.companyName} onClose={() => setEditing(null)} />
     </div>
   );
 }

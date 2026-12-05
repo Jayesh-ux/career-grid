@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getInviteInfo, type InviteInfo } from '@/lib/services/talentService';
+import { getCompanyInvite, type CompanyInvite } from '@/lib/services/companyInviteService';
 import { useNavigate, useLocation, Navigate, Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -56,6 +57,22 @@ export default function AuthPage() {
       })
       .catch(() => setInvite(null));
   }, [inviteToken]);
+
+  // Arriving from a company administrator invite: pre-fill as an employer.
+  const companyInviteToken = searchParams.get('companyInvite');
+  const [companyInvite, setCompanyInvite] = useState<CompanyInvite | null>(null);
+  useEffect(() => {
+    if (!companyInviteToken) return;
+    getCompanyInvite(companyInviteToken)
+      .then((info) => {
+        setCompanyInvite(info);
+        setRegisterName((n) => n || info.adminName || '');
+        setRegisterEmail((e) => e || info.email);
+        setLoginEmail((e) => e || info.email);
+        setRegisterUserType('EMPLOYER');
+      })
+      .catch(() => setCompanyInvite(null));
+  }, [companyInviteToken]);
 
   const [showPassword, setShowPassword] = useState(false);
   const passwordType = showPassword ? 'text' : 'password';
@@ -216,6 +233,12 @@ export default function AuthPage() {
               ? 'Use the email and password you registered with.'
               : 'It takes a minute. Tell us whether you’re looking or hiring.'}
           </p>
+          {companyInvite && (
+            <p className="mt-4 rounded-md border border-border bg-card px-4 py-3 text-sm">
+              CareerGrid set up <span className="font-medium">{companyInvite.companyName}</span> with{' '}
+              <span className="font-medium">{companyInvite.email}</span> as its administrator. Use this email address to accept.
+            </p>
+          )}
           {invite && (
             <p className="mt-4 rounded-md border border-border bg-card px-4 py-3 text-sm">
               <span className="font-medium">{invite.companyName}</span> invited <span className="font-medium">{invite.email}</span>.

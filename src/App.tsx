@@ -34,6 +34,7 @@ import { CompanyAuditPage } from "./pages/company/audit";
 import { CompanyTalentPage } from "./pages/company/talent";
 import TalentOptOutPage from "./pages/talent/OptOut";
 import TalentJoinPage from "./pages/talent/Join";
+import JoinCompanyPage from "./pages/company/JoinCompany";
 import { AdminConsole } from "./pages/admin/AdminConsole";
 import { NotificationsPage } from "./pages/NotificationsPage";
 import { MessagesPage } from "./pages/MessagesPage";
@@ -98,6 +99,7 @@ const App = () => (
                 <Route path="/auth" element={<AuthPage />} />
                 <Route path="/talent/opt-out/:token" element={<TalentOptOutPage />} />
                 <Route path="/talent/join/:token" element={<TalentJoinPage />} />
+                <Route path="/company/join/:token" element={<JoinCompanyPage />} />
                 <Route path="/find-jobs" element={<FindJobs />} />
                 {/* /jobs was a second, broken copy of /find-jobs; keep old links working. */}
                 <Route path="/jobs" element={<Navigate to="/find-jobs" replace />} />

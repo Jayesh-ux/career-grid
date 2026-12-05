@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { contactHref } from '@/lib/contact';
 import { Link } from 'react-router-dom';
 import { useProfile } from '@/context/ProfileContext';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -575,7 +576,7 @@ function EmployerDashboard({ user }: { user: any }) {
         <CardContent className="p-8 text-center space-y-4">
           <h2 className="font-display text-3xl text-foreground">Set up your employer profile</h2>
           <p className="text-muted-foreground">
-            Register your company, join an existing one, or post as an independent recruiter.
+            Join your company's team, or post as an independent recruiter. Is your company new to CareerGrid? Contact us to get it set up.
           </p>
           <Button onClick={() => navigate('/profile/employer/me')}>
             Set up profile
@@ -703,19 +704,19 @@ function EmployerDashboard({ user }: { user: any }) {
 
               {entitlement.source === 'FREE' && isCompanyAdmin && (
                 <p className="text-xs text-muted-foreground text-center">
-                  Your company has no active plan. Subscribe to share a plan with your recruiters.
+                  Your company has no active plan. The CareerGrid team can set one up for your team.
                 </p>
               )}
 
               {/* Plans are bought per company, by its administrator. */}
               {entitlement.source === 'FREE' && isCompanyAdmin && (
-                <Button className="w-full" size="sm" onClick={() => navigate('/pricing')}>
-                  Upgrade plan
+                <Button className="w-full" size="sm" asChild>
+                  <a href={contactHref({ topic: 'plan' })}>Contact us about a plan</a>
                 </Button>
               )}
               {isIndependent && (
                 <p className="text-xs text-muted-foreground text-center">
-                  Paid plans are bought by a company. Independent recruiters post on the FREE plan.
+                  Plans are for companies. Independent recruiters post on the FREE plan.
                 </p>
               )}
             </>

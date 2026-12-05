@@ -71,7 +71,11 @@ export interface AdminCompany {
   industry?: string;
   headquarters?: string;
   size?: string;
-  adminUserId: number;
+  /** null while an onboarded company's administrator hasn't accepted the invite yet. */
+  adminUserId: number | null;
+  pendingAdminEmail?: string | null;
+  pendingAdminName?: string | null;
+  adminInvitedAt?: string | null;
   isVerified: boolean;
   rating?: number;
   reviewCount?: number;
@@ -156,12 +160,65 @@ export const moderateReview = async (reviewId: number, approve: boolean, note?: 
 
 // ---- subscriptions, jobs, hiring (job-service) ----
 export const getJobStats = async () => (await jobApi.get<JobStats>('/api/v1/admin/job-stats')).data;
-export const searchSubscriptions = async (p: { status?: string; planId?: number; companyId?: number; page?: number; size?: number }) =>
+export const searchSubscriptions = async (p: { status?: string; planId?: number; companyId?: number; expiringWithinDays?: number; page?: number; size?: number }) =>
   (await jobApi.get<PaginatedResponse<{ subscription: CompanySubscription; companyName?: string }>>(`/api/v1/admin/subscriptions${qs(p)}`)).data;
 export const getCurrentPlans = async (companyIds: number[]) =>
   companyIds.length
     ? (await jobApi.get<Record<string, CurrentPlan>>(`/api/v1/admin/subscriptions/current${qs({ companyIds: companyIds.join(',') })}`)).data
     : {};
+// ---- Company onboarding and plans (money is handled off the platform)
+
+export interface OnboardCompanyRequest {
+  companyName: string;
+  website?: string;
+  industry?: string;
+  size?: string;
+  headquarters?: string;
+  description?: string;
+  adminName: string;
+  adminEmail: string;
+  /** Omit to list the company on FREE. */
+  planId?: number;
+  startDate?: string;
+  endDate?: string;
+  amountPaid?: number;
+  paymentNote?: string;
+}
+
+export interface OnboardResult {
+  companyId: number;
+  companyName: string;
+  /** LINKED: existing account, done. INVITED: emailed a link to set up their account. */
+  adminStatus: 'LINKED' | 'INVITED';
+  adminEmail: string;
+  inviteUrl: string | null;
+  /** False when mail is in log mode (no SMTP yet) or sending failed. */
+  emailSent: boolean;
+  plan: { subscriptionId?: number; planName?: string; startDate?: string; endDate?: string };
+}
+
+export const onboardCompany = async (data: OnboardCompanyRequest) =>
+  (await profileApi.post<OnboardResult>('/api/v1/admin/companies/onboard', data)).data;
+
+export const resendAdminInvite = async (companyId: number, data: { adminEmail?: string; adminName?: string } = {}) =>
+  (await profileApi.post<OnboardResult>(`/api/v1/admin/companies/${companyId}/admin-invite`, data)).data;
+
+export interface StartPlanRequest {
+  companyId: number;
+  planId: number;
+  startDate?: string;
+  endDate?: string;
+  amountPaid?: number;
+  paymentNote?: string;
+}
+
+/** Puts a company on a plan, or moves it to another one (seats carry over). */
+export const adminStartPlan = async (data: StartPlanRequest) =>
+  (await jobApi.post<CompanySubscription>('/api/v1/admin/subscriptions', data)).data;
+
+export const adminUpdatePlan = async (subscriptionId: number, data: { endDate?: string; amountPaid?: number; paymentNote?: string }) =>
+  (await jobApi.patch<CompanySubscription>(`/api/v1/admin/subscriptions/${subscriptionId}`, data)).data;
+
 export const adminCancelSubscription = async (subscriptionId: number, reason: string) =>
   (await jobApi.patch(`/api/v1/admin/subscriptions/${subscriptionId}/cancel`, { reason })).data;
 export const searchAdminJobs = async (p: { status?: string; companyId?: number; q?: string; page?: number; size?: number }) =>

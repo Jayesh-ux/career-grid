@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { CONTACT_EMAIL } from '@/lib/contact';
 import { Logo } from "@/components/brand/Logo";
 
 // Only pages that exist.
@@ -34,7 +35,7 @@ export default function Footer({ flush = false }: { flush?: boolean }) {
             <p className="max-w-sm text-muted-foreground leading-relaxed">
               Jobs, companies and hiring in one place, for the people looking and the teams hiring.
             </p>
-            <a href="mailto:hello@careergrid.com" className="inline-block text-sm link-draw">hello@careergrid.com</a>
+            <a href={`mailto:${CONTACT_EMAIL}`} className="inline-block text-sm link-draw">{CONTACT_EMAIL}</a>
           </div>
           {SECTIONS.map((section) => (
             <div key={section.title} className="md:col-span-3">

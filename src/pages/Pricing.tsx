@@ -1,116 +1,32 @@
-import { useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
-import { Check, Loader2, Sparkles } from 'lucide-react';
+import { format } from 'date-fns';
+import { Check, Mail, Sparkles } from 'lucide-react';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Label } from '@/components/ui/label';
-import { Input } from '@/components/ui/input';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { useAuth } from '@/context/AuthContext';
-import {
-  useMyCompanies,
-  useMyEntitlement,
-  useSubscribe,
-  useSubscriptionPlans,
-} from '@/hooks/useSubscription';
-import {
-  formatLimit,
-  formatPlanPeriod,
-  formatPlanPrice,
-  type SubscriptionPlan,
-} from '@/lib/services/subscriptionService';
-import { showToast } from '@/components/Toast';
-import { getApiErrorMessage } from '@/lib/apiClient';
-import { useMyEmployerProfile } from '@/hooks/useEmployerProfile';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { useAuth } from '@/context/AuthContext';
+import { useMyEntitlement, useSubscriptionPlans } from '@/hooks/useSubscription';
+import { useMyEmployerProfile } from '@/hooks/useEmployerProfile';
+import { formatLimit, formatPlanPeriod, formatPlanPrice } from '@/lib/services/subscriptionService';
+import { CONTACT_EMAIL, contactHref } from '@/lib/contact';
 
 /**
- * Public pricing page.
- *
- * Plans are company-wide: a company subscribes once and shares the allowance with the
- * employers it grants seats to. Only the administrator of a company can purchase.
+ * Public plans page. Plans are company-wide and set up by the CareerGrid team: there's no
+ * checkout here (money is handled off the platform). Each plan's button emails the team.
  */
 export default function Pricing() {
-  const navigate = useNavigate();
-  const location = useLocation();
   const { isAuthenticated, user } = useAuth();
   const isEmployer = isAuthenticated && user?.userType === 'EMPLOYER';
   const { data: employerProfile } = useMyEmployerProfile({ enabled: isEmployer });
-
   const { data: plans, isLoading } = useSubscriptionPlans();
   const { data: entitlement } = useMyEntitlement(isAuthenticated);
-  const { data: myCompanies = [] } = useMyCompanies(isAuthenticated);
-  const subscribeMutation = useSubscribe();
 
-  const [selectedPlan, setSelectedPlan] = useState<SubscriptionPlan | null>(null);
-  const [companyId, setCompanyId] = useState<string>('');
-  const [paymentMethod, setPaymentMethod] = useState('CARD');
-  const [reference, setReference] = useState('');
-
+  const company = employerProfile?.companyName ?? undefined;
+  const onCompanyPlan = entitlement?.source === 'COMPANY';
   const currentPlanId = entitlement?.planId;
-  const canSubscribe = isAuthenticated && myCompanies.length > 0;
-
-  /** Why this signed-in user can't subscribe, shown up front instead of after a click. */
-  const blockedReason = !isAuthenticated || canSubscribe
-    ? null
-    : !isEmployer
-      ? 'Plans are for employers. Jobseekers use CareerGrid for free.'
-      : !employerProfile
-        ? 'Set up your employer profile and register your company to subscribe.'
-        : employerProfile.companyId
-          ? `Only the ${employerProfile.companyName} administrator can change the company plan. Ask them for a seat.`
-          : 'Plans are bought by a company. Register a company to subscribe; independent recruiters stay on FREE.';
-
-  const openCheckout = (plan: SubscriptionPlan) => {
-    if (!isAuthenticated) {
-      showToast.error('Please sign in to choose a plan.');
-      navigate('/auth', { state: { from: location } });
-      return;
-    }
-    if (!canSubscribe) {
-      showToast.error(blockedReason ?? 'Only a company administrator can subscribe.');
-      return;
-    }
-    setSelectedPlan(plan);
-    setCompanyId(String(myCompanies[0]?.companyId ?? ''));
-    setReference('');
-  };
-
-  const confirmSubscribe = async () => {
-    if (!selectedPlan || !companyId) return;
-    try {
-      await subscribeMutation.mutateAsync({
-        companyId: Number(companyId),
-        planId: selectedPlan.planId,
-        paymentMethod,
-        transactionId: reference || undefined,
-      });
-      showToast.success(`${selectedPlan.planName} is now active for your company.`);
-      setSelectedPlan(null);
-      // Next step for an admin: give recruiters seats on the new plan.
-      navigate('/company/seats');
-    } catch (error) {
-      showToast.error(getApiErrorMessage(error, 'Could not activate that plan'));
-    }
-  };
 
   return (
     <div className="min-h-screen bg-background">
@@ -118,25 +34,36 @@ export default function Pricing() {
 
       <main className="container mx-auto px-4 py-12">
         <div className="text-center mb-12">
-          <p className="eyebrow mb-4">Pricing</p>
+          <p className="eyebrow mb-4">Plans</p>
           <h1 className="text-5xl lg:text-6xl mb-4">
             Plans for <span className="accent-italic">hiring teams</span>
           </h1>
           <p className="text-muted-foreground max-w-2xl mx-auto">
-            A plan belongs to your company, not to one person. Subscribe once, then share the
-            allowance with the recruiters you give a seat to.
+            A plan belongs to your company, not to one person. The CareerGrid team sets your company up and puts it on a plan;
+            your administrator then shares it with the recruiters they give a seat to.
           </p>
         </div>
 
-        {blockedReason && (
+        {isEmployer && entitlement && (
           <Alert className="mb-8 max-w-3xl mx-auto">
             <AlertDescription className="flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
-              <span>{blockedReason}</span>
-              {isEmployer && !employerProfile && (
-                <Button size="sm" onClick={() => navigate('/profile/employer/me')}>
-                  Set up profile
-                </Button>
-              )}
+              <span>
+                {onCompanyPlan ? (
+                  <>
+                    {company ?? 'Your company'} is on the <span className="font-medium">{entitlement.planName}</span> plan
+                    {entitlement.endDate ? <> until {format(new Date(entitlement.endDate), 'd MMM yyyy')}</> : null}.
+                  </>
+                ) : employerProfile?.companyId ? (
+                  <>You're on FREE: your company has no plan yet, or you don't have a seat on it. Ask your administrator.</>
+                ) : (
+                  <>You're on FREE ({formatLimit(entitlement.jobPostingLimit)} active jobs). Get in touch to set your company up on a plan.</>
+                )}
+              </span>
+              <Button size="sm" variant="outline" asChild>
+                <a href={contactHref({ topic: onCompanyPlan ? 'change' : 'plan', company })}>
+                  <Mail className="h-4 w-4" /> {onCompanyPlan ? 'Change plan' : 'Contact us'}
+                </a>
+              </Button>
             </AlertDescription>
           </Alert>
         )}
@@ -150,15 +77,15 @@ export default function Pricing() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
             {(plans ?? []).map((plan) => {
-              const isCurrent = plan.planId === currentPlanId;
+              const isCurrent = onCompanyPlan && plan.planId === currentPlanId;
               const highlighted = plan.planName === 'GROWTH';
+              const free = plan.price === 0 || plan.planName.toUpperCase() === 'FREE';
+              const name = `${plan.planName.charAt(0)}${plan.planName.slice(1).toLowerCase()}`;
 
               return (
                 <Card
                   key={plan.planId}
-                  className={`flex flex-col ${
-                    highlighted ? 'border-foreground ring-1 ring-foreground' : ''
-                  } ${isCurrent ? 'ring-2 ring-primary/40' : ''}`}
+                  className={`flex flex-col ${highlighted ? 'border-foreground ring-1 ring-foreground' : ''} ${isCurrent ? 'ring-2 ring-primary/40' : ''}`}
                 >
                   <CardHeader>
                     <div className="flex items-center justify-between">
@@ -172,9 +99,7 @@ export default function Pricing() {
                     </div>
                     <div className="pt-2">
                       <span className="font-display text-4xl">{formatPlanPrice(plan.price)}</span>
-                      <span className="text-sm text-muted-foreground ml-1">
-                        {formatPlanPeriod(plan.durationDays)}
-                      </span>
+                      <span className="text-sm text-muted-foreground ml-1">{formatPlanPeriod(plan.durationDays)}</span>
                     </div>
                     <p className="text-sm text-muted-foreground pt-2">{plan.description}</p>
                   </CardHeader>
@@ -208,17 +133,14 @@ export default function Pricing() {
                     </ul>
 
                     {isCurrent ? (
-                      <Button variant="outline" className="w-full" disabled>
-                        Current plan
-                      </Button>
+                      <Button variant="outline" className="w-full" disabled>Current plan</Button>
+                    ) : free ? (
+                      <Button variant="outline" className="w-full" disabled>Included for every employer</Button>
                     ) : (
-                      <Button
-                        className="w-full"
-                        variant={highlighted ? 'accent' : 'outline'}
-                        onClick={() => openCheckout(plan)}
-                        disabled={plan.price === 0 || !!blockedReason}
-                      >
-                        {plan.price === 0 ? 'Included by default' : `Choose ${plan.planName.charAt(0)}${plan.planName.slice(1).toLowerCase()}`}
+                      <Button className="w-full" variant={highlighted ? 'accent' : 'outline'} asChild>
+                        <a href={contactHref({ plan: plan.planName, company, topic: onCompanyPlan ? 'change' : 'plan' })}>
+                          Talk to us about {name}
+                        </a>
                       </Button>
                     )}
                   </CardContent>
@@ -229,79 +151,13 @@ export default function Pricing() {
         )}
 
         <p className="text-center text-sm text-muted-foreground mt-10">
-          Every employer starts on the FREE plan. Seats on a paid plan are granted by the
-          company administrator to verified recruiters.
+          Every employer starts on FREE. To put your company on a plan, email{' '}
+          <a href={contactHref({ company })} className="text-foreground link-draw">{CONTACT_EMAIL}</a>: we'll set it up and
+          send your administrator an invite.
         </p>
       </main>
 
       <Footer />
-
-      {/* Mock checkout: payment details are recorded, not charged. */}
-      <Dialog open={!!selectedPlan} onOpenChange={(open) => !open && setSelectedPlan(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Activate {selectedPlan?.planName}</DialogTitle>
-            <DialogDescription>
-              {selectedPlan && formatPlanPrice(selectedPlan.price)}{' '}
-              {selectedPlan && formatPlanPeriod(selectedPlan.durationDays)}. Payment is recorded
-              for your records — no card is charged in this environment.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="company">Company</Label>
-              <Select value={companyId} onValueChange={setCompanyId}>
-                <SelectTrigger id="company">
-                  <SelectValue placeholder="Select a company" />
-                </SelectTrigger>
-                <SelectContent>
-                  {myCompanies.map((company) => (
-                    <SelectItem key={company.companyId} value={String(company.companyId)}>
-                      {company.companyName}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="method">Payment method</Label>
-              <Select value={paymentMethod} onValueChange={setPaymentMethod}>
-                <SelectTrigger id="method">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="CARD">Card</SelectItem>
-                  <SelectItem value="UPI">UPI</SelectItem>
-                  <SelectItem value="NETBANKING">Net banking</SelectItem>
-                  <SelectItem value="INVOICE">Invoice</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="reference">Payment reference (optional)</Label>
-              <Input
-                id="reference"
-                placeholder="e.g. TXN-10293"
-                value={reference}
-                onChange={(event) => setReference(event.target.value)}
-              />
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setSelectedPlan(null)}>
-              Cancel
-            </Button>
-            <Button onClick={confirmSubscribe} disabled={subscribeMutation.isPending || !companyId}>
-              {subscribeMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Activate plan
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

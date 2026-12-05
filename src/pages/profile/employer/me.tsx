@@ -8,6 +8,7 @@
  * Existing employers can view and edit their details.
  */
 
+import { contactHref } from '@/lib/contact';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BadgeCheck, Clock, Pencil } from 'lucide-react';
@@ -17,7 +18,6 @@ import {
   useMyEmployerProfile,
   useUpdateEmployerProfile,
 } from '@/hooks/useEmployerProfile';
-import { useCreateCompany } from '@/hooks/useCompanies';
 import { useMyCompanies } from '@/hooks/useSubscription';
 import { getAllCompanies } from '@/lib/services/profileService';
 import { useAuth } from '@/context/AuthContext';
@@ -39,15 +39,15 @@ import {
 } from '@/components/ui/select';
 import { showToast } from '@/components/Toast';
 import { getApiErrorMessage } from '@/lib/apiClient';
-import { compact, toNumber } from '@/lib/formUtils';
+import { compact } from '@/lib/formUtils';
 import type {
-  CreateCompanyRequest,
   CreateEmployerProfileRequest,
   EmployerCompanySize,
   EmployerProfileResponse,
 } from '@/api/types/openapi';
 
-type CompanyMode = 'create' | 'join' | 'none';
+// Companies are onboarded by the CareerGrid team, so employers join one or work independently.
+type CompanyMode = 'join' | 'none';
 
 const EMPLOYER_SIZES: Record<string, string> = {
   SIZE_1_10: '1–10 employees',
@@ -55,15 +55,6 @@ const EMPLOYER_SIZES: Record<string, string> = {
   SIZE_51_200: '51–200 employees',
   SIZE_201_500: '201–500 employees',
   SIZE_500_PLUS: '500+ employees',
-};
-
-/** Company.size uses a different enum from EmployerProfile.companySize. */
-const COMPANY_SIZE_FOR: Record<string, string> = {
-  SIZE_1_10: 'STARTUP',
-  SIZE_11_50: 'SMALL',
-  SIZE_51_200: 'MEDIUM',
-  SIZE_201_500: 'LARGE',
-  SIZE_500_PLUS: 'ENTERPRISE',
 };
 
 interface EmployerFormState {
@@ -98,13 +89,11 @@ export function EmployerProfilePage() {
 
   const createProfile = useCreateEmployerProfile();
   const updateProfile = useUpdateEmployerProfile();
-  const createCompany = useCreateCompany();
 
   const [editing, setEditing] = useState(false);
-  const [mode, setMode] = useState<CompanyMode>('create');
+  const [mode, setMode] = useState<CompanyMode>('join');
   const [joinCompanyId, setJoinCompanyId] = useState('');
   // Kept so a retry after a failed profile save doesn't try to create the company twice.
-  const [createdCompanyId, setCreatedCompanyId] = useState<number | undefined>();
   const [form, setForm] = useState<EmployerFormState>(() => toFormState(null, user?.name));
 
   const { data: companies = [] } = useQuery({
@@ -131,7 +120,7 @@ export function EmployerProfilePage() {
     hasProfile && !!profile?.companyId && adminCompanies.some((c) => c.companyId === profile.companyId);
   const showCompanyFields = hasProfile ? !profile?.companyId : mode !== 'join';
 
-  const saving = createProfile.isPending || updateProfile.isPending || createCompany.isPending;
+  const saving = createProfile.isPending || updateProfile.isPending;
 
   const personalFields = () =>
     compact({
@@ -171,41 +160,20 @@ export function EmployerProfilePage() {
         }) as CreateEmployerProfileRequest;
       } else {
         if (!form.companyName.trim()) {
-          showToast.error(mode === 'create' ? 'Company name is required' : 'Enter your business or trading name');
+          showToast.error('Enter your business or trading name');
           return;
-        }
-        let companyId: number | undefined;
-        if (mode === 'create' && createdCompanyId) {
-          companyId = createdCompanyId;
-        } else if (mode === 'create') {
-          const company = await createCompany.mutateAsync(
-            compact({
-              companyName: form.companyName.trim(),
-              website: form.companyWebsite.trim(),
-              description: form.companyDescription.trim(),
-              industry: form.industry.trim(),
-              size: COMPANY_SIZE_FOR[form.companySize],
-              headquarters: form.headquartersLocation.trim(),
-              foundedYear: toNumber(form.foundedYear),
-            }) as CreateCompanyRequest
-          );
-          companyId = company.companyId;
-          setCreatedCompanyId(companyId);
         }
         payload = {
           ...profileFields(),
-          companyId,
           companyName: form.companyName.trim(),
         } as CreateEmployerProfileRequest;
       }
 
       await createProfile.mutateAsync(payload);
       showToast.success(
-        mode === 'create'
-          ? 'Company and profile created. You are the company administrator.'
-          : mode === 'join'
-            ? 'Profile created. The company administrator needs to accept you.'
-            : 'Profile created.'
+        mode === 'join'
+          ? 'Profile created. The company administrator needs to accept you.'
+          : 'Profile created.'
       );
     } catch (error) {
       showToast.error(getApiErrorMessage(error, 'Could not create your profile'));
@@ -321,13 +289,6 @@ export function EmployerProfilePage() {
                 <Label className="text-base">How do you hire?</Label>
                 <RadioGroup value={mode} onValueChange={(v) => setMode(v as CompanyMode)} className="space-y-2">
                   <label className="flex items-start gap-3 rounded-md border p-3 cursor-pointer">
-                    <RadioGroupItem value="create" id="mode-create" className="mt-1" />
-                    <span>
-                      <span className="font-medium">Register a new company</span>
-                      <span className="block text-sm text-muted-foreground">You become the company administrator: you manage the plan and accept your recruiters.</span>
-                    </span>
-                  </label>
-                  <label className="flex items-start gap-3 rounded-md border p-3 cursor-pointer">
                     <RadioGroupItem value="join" id="mode-join" className="mt-1" />
                     <span>
                       <span className="font-medium">Join an existing company</span>
@@ -342,6 +303,10 @@ export function EmployerProfilePage() {
                     </span>
                   </label>
                 </RadioGroup>
+                <p className="text-sm text-muted-foreground">
+                  Company not listed? The CareerGrid team sets companies up and invites their administrator.{' '}
+                  <a href={contactHref({ topic: 'listing' })} className="text-foreground link-draw">Contact us</a>.
+                </p>
               </div>
 
               {mode === 'join' ? (
@@ -363,15 +328,9 @@ export function EmployerProfilePage() {
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
-                    <Label htmlFor="companyName">{mode === 'create' ? 'Company name *' : 'Business / trading name *'}</Label>
+                    <Label htmlFor="companyName">Business / trading name *</Label>
                     <Input id="companyName" value={form.companyName} onChange={(e) => set('companyName', e.target.value)} />
                   </div>
-                  {mode === 'create' && (
-                    <div className="space-y-1.5">
-                      <Label htmlFor="foundedYear">Founded (year)</Label>
-                      <Input id="foundedYear" type="number" min={1800} max={new Date().getFullYear()} value={form.foundedYear} onChange={(e) => set('foundedYear', e.target.value)} />
-                    </div>
-                  )}
                 </div>
               )}
 
