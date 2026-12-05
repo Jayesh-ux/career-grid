@@ -115,8 +115,8 @@ export default function Pricing() {
                         {formatLimit(plan.applicationViewLimit)} application views
                       </li>
                       <li className="flex items-center gap-2">
-                        <Check className="h-4 w-4 text-primary shrink-0" />
-                        {formatLimit(plan.contactViewLimit)} contact views
+                        <Check className={`h-4 w-4 shrink-0 ${free ? 'text-muted-foreground/40' : 'text-primary'}`} />
+                        {free ? 'Candidate directory: paid plans only' : `Candidate directory: ${formatLimit(plan.contactViewLimit)} contact unlocks`}
                       </li>
                       {plan.featuredJobs && (
                         <li className="flex items-center gap-2">

@@ -51,6 +51,7 @@ export default function Header() {
               { name: "Post a job", path: "/post-job" },
               { name: "My jobs", path: "/employer/jobs" },
               { name: "Applicants", path: "/employer/applicants" },
+              { name: "Find candidates", path: "/employer/directory" },
               { name: "Talent", path: "/company/talent" },
             ]
           : [{ name: "Pricing", path: "/pricing" }]),

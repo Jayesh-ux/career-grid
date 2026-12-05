@@ -29,6 +29,7 @@ const CATEGORIES: { value: string; label: string; platformOnly?: boolean }[] = [
   { value: 'HIRING', label: 'Hiring' },
   { value: 'REVIEW', label: 'Reviews' },
   { value: 'TALENT', label: 'Talent pool' },
+  { value: 'DIRECTORY', label: 'Candidate directory' },
   { value: 'USER', label: 'Accounts', platformOnly: true },
   { value: 'SECURITY', label: 'Security', platformOnly: true },
 ];

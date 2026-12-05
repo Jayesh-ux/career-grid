@@ -29,6 +29,7 @@ import { SubmitReviewPage } from "./pages/companies/reviews/new";
 import { EmployerJobsPage } from "./pages/employer/EmployerJobsPage";
 import { JobApplicantsPage } from "./pages/employer/JobApplicantsPage";
 import { EmployerApplicantsPage } from "./pages/employer/EmployerApplicantsPage";
+import { DirectoryPage } from "./pages/employer/DirectoryPage";
 import { CompanyInsightsPage } from "./pages/company/insights";
 import { CompanyAuditPage } from "./pages/company/audit";
 import { CompanyTalentPage } from "./pages/company/talent";
@@ -120,6 +121,7 @@ const App = () => (
                 {/* Employer hiring pipeline */}
                 <Route path="/employer/jobs" element={<Page role="EMPLOYER"><EmployerJobsPage /></Page>} />
                 <Route path="/employer/applicants" element={<Page role="EMPLOYER"><EmployerApplicantsPage /></Page>} />
+                <Route path="/employer/directory" element={<Page role="EMPLOYER"><DirectoryPage /></Page>} />
                 <Route path="/employer/jobs/:jobId" element={<Page role="EMPLOYER"><JobApplicantsPage /></Page>} />
                 <Route path="/employer/jobs/:jobId/edit" element={<PrivateRoute role="EMPLOYER"><PostJob /></PrivateRoute>} />
                 

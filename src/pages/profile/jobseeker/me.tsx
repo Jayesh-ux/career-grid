@@ -5,6 +5,7 @@
  * edits it afterwards, and links to the experience / education / skills editors.
  */
 
+import { DirectorySettingsCard } from '@/components/directory/DirectorySettingsCard';
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Briefcase, ChevronRight, GraduationCap, Award, Pencil } from 'lucide-react';
@@ -325,6 +326,7 @@ export function JobseekerProfilePage() {
             <SectionLink to="/profile/jobseeker/education" icon={<GraduationCap className="h-5 w-5" />} title="Education" count={educations.length} noun={["entry", "entries"]} />
             <SectionLink to="/profile/jobseeker/skills" icon={<Award className="h-5 w-5" />} title="Skills" count={skills.length} noun={["skill", "skills"]} />
           </div>
+          <DirectorySettingsCard />
         </>
       )}
     </div>
