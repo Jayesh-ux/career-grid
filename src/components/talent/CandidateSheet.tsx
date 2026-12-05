@@ -88,7 +88,12 @@ export function CandidateSheet({ candidateId, onClose }: { candidateId: number |
     <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
       <SheetContent className="w-full sm:max-w-lg overflow-y-auto">
         {isLoading || !c ? (
-          <div className="py-20 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin" /></div>
+          <div className="py-20 text-center">
+            {/* The dialog needs a name for screen readers before the record loads. */}
+            <SheetTitle className="sr-only">Loading candidate</SheetTitle>
+            <SheetDescription className="sr-only">Loading their details</SheetDescription>
+            <Loader2 className="mx-auto h-5 w-5 animate-spin" />
+          </div>
         ) : (
           <div className="space-y-8">
             <SheetHeader className="text-left">
