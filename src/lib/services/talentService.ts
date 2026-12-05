@@ -33,6 +33,22 @@ export interface TalentCandidate {
   invitedAt?: string | null;
   invitesSent: number;
   canInvite: boolean;
+  /** What the company's resumes for this person say (text read on CareerGrid's servers). */
+  resumeInsight?: ResumeInsight;
+}
+
+/**
+ * OK: text read. EMPTY: no text in the file (usually a scanned image). FAILED: unreadable.
+ * PENDING: not read yet. NONE: no resume.
+ */
+export type ResumeTextStatus = 'OK' | 'EMPTY' | 'FAILED' | 'PENDING' | 'NONE';
+
+export interface ResumeInsight {
+  status: ResumeTextStatus;
+  /** Catalogue skills named in the resume. A mention isn't proof of experience. */
+  detectedSkills: { skillId: number; skillName: string }[];
+  /** When a search matched the resume text: a short excerpt around the match. */
+  match: string | null;
 }
 
 export interface CandidateFields {

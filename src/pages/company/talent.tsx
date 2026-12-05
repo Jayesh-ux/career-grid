@@ -3,6 +3,7 @@
  * or by bulk import. Only this company's own records are ever shown.
  */
 
+import { Highlight } from '@/components/talent/Highlight';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -116,7 +117,7 @@ export function CompanyTalentPage() {
         <label className="relative w-full sm:max-w-md">
           <span className="sr-only">Search the talent pool</span>
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name, email, title or mobile" className="pl-9" />
+          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name, email, title, mobile or words in their resume" className="pl-9" />
         </label>
         <p className="figure text-sm text-muted-foreground">
           {q ? `${list.data?.totalElements ?? 0} of ${total}` : total} {total === 1 ? 'person' : 'people'}
@@ -152,6 +153,12 @@ export function CompanyTalentPage() {
                   <span className="block truncate text-sm text-muted-foreground">
                     {[c.currentTitle, c.location].filter(Boolean).join(' · ') || 'No title yet'}
                   </span>
+                  {q && c.resumeInsight?.match && (
+                    <span className="mt-1 block text-xs text-muted-foreground">
+                      <span className="font-medium text-foreground">In resume:</span>{' '}
+                      <Highlight text={c.resumeInsight.match} query={q} />
+                    </span>
+                  )}
                 </span>
                 <span className="min-w-0 text-sm">
                   <span className="figure block">{formatMobile(c.mobile)}</span>

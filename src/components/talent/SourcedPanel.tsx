@@ -283,7 +283,7 @@ function PoolPicker({ jobId, open, onOpenChange, alreadyIn }: { jobId: number; o
         <label className="relative">
           <span className="sr-only">Search the talent pool</span>
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name, email, title or mobile" className="pl-9" />
+          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name, email, title, mobile or resume words" className="pl-9" />
         </label>
         <div className="min-h-[12rem] flex-1 overflow-y-auto rounded-md border border-border bg-card">
           {isLoading ? (

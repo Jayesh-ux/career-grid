@@ -34,6 +34,7 @@ import {
   uploadTalentResume,
 } from '@/lib/services/talentService';
 import { ResumePicker } from './shared';
+import type { ResumeInsight } from '@/lib/services/talentService';
 
 /** One pool candidate: details (editable), resume versions, the jobs they're sourced to. */
 export function CandidateSheet({ candidateId, onClose }: { candidateId: number | null; onClose: () => void }) {
@@ -43,6 +44,8 @@ export function CandidateSheet({ candidateId, onClose }: { candidateId: number |
     queryKey: ['talent', 'candidate', candidateId],
     queryFn: () => getTalentCandidate(candidateId!),
     enabled: open,
+    // A new resume is read in the background; check back until it's done.
+    refetchInterval: (query) => (query.state.data?.resumeInsight?.status === 'PENDING' ? 3000 : false),
   });
   const { data: sourced = [] } = useQuery({
     queryKey: ['talent', 'sourced-for', candidateId],
@@ -155,7 +158,7 @@ export function CandidateSheet({ candidateId, onClose }: { candidateId: number |
                   {c.resumes.map((r, i) => (
                     <li key={r.id} className="flex items-center gap-3 px-3 py-2.5 text-sm">
                       <div className="min-w-0 flex-1">
-                        <p className="truncate">{r.fileName} {i === 0 && <Badge variant="secondary" className="ml-1">Current</Badge>}</p>
+                        <div className="truncate">{r.fileName} {i === 0 && <Badge variant="secondary" className="ml-1">Current</Badge>}</div>
                         <p className="text-xs text-muted-foreground">{formatBytes(r.sizeBytes)} · {format(new Date(r.uploadedAt), 'd MMM yyyy, HH:mm')}</p>
                       </div>
                       <Button variant="ghost" size="icon" aria-label={`Download ${r.fileName}`}
@@ -166,6 +169,7 @@ export function CandidateSheet({ candidateId, onClose }: { candidateId: number |
                   ))}
                 </ul>
               )}
+              <ResumeInsightPanel insight={c.resumeInsight} hasResume={c.resumes.length > 0} />
               <ResumePicker file={newResume} onChange={setNewResume} />
               {newResume && (
                 <Button variant="outline" onClick={() => upload.mutate()} disabled={upload.isPending || newResume.size > 5 * 1024 * 1024}>
@@ -216,5 +220,37 @@ export function CandidateSheet({ candidateId, onClose }: { candidateId: number |
         </AlertDialog>
       </SheetContent>
     </Sheet>
+  );
+}
+
+/** Skills found in the resume, and whether its text could be read (and so searched). */
+function ResumeInsightPanel({ insight, hasResume }: { insight?: ResumeInsight; hasResume: boolean }) {
+  if (!hasResume || !insight || insight.status === 'NONE') return null;
+  if (insight.status === 'PENDING') {
+    return <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" /> Reading the resume…</p>;
+  }
+  if (insight.status === 'EMPTY' || insight.status === 'FAILED') {
+    return (
+      <p className="text-xs text-muted-foreground">
+        {insight.status === 'EMPTY'
+          ? "The current resume has no text we can read (it may be a scanned image), so it isn't included in search."
+          : "We couldn't read the current resume, so it isn't included in search."}
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs font-medium">Skills found in resume</p>
+      {insight.detectedSkills.length === 0 ? (
+        <p className="text-xs text-muted-foreground">None from the skills list. The text is still searchable.</p>
+      ) : (
+        <div className="flex flex-wrap gap-1.5">
+          {insight.detectedSkills.map((s) => (
+            <Badge key={s.skillId} variant="secondary">{s.skillName}</Badge>
+          ))}
+        </div>
+      )}
+      <p className="text-[11px] text-muted-foreground">Found by reading the resume; a mention isn't proof of experience. Used in match scores at a lower weight.</p>
+    </div>
   );
 }
