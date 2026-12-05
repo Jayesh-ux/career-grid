@@ -1,12 +1,24 @@
-import React, { useState, useMemo } from 'react';
-import { useAuth } from '@/context/AuthContext';
-import { useJobs } from '@/context/JobContext';
-import { useToast } from '@/hooks/use-toast';
-import { Button } from '@/components/ui/button';
+import { useEffect, useMemo, useState } from 'react';
+import { MessageApplicationButton } from '@/components/messages/MessageApplicationButton';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { format } from 'date-fns';
+import {
+  AlertCircle,
+  Briefcase,
+  Calendar,
+  CheckCircle,
+  Clock,
+  MapPin,
+  Star,
+  TrendingUp,
+  Video,
+  XCircle,
+} from 'lucide-react';
+import Header from '@/components/Header';
+import Footer from '@/components/Footer';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Progress } from '@/components/ui/progress';
+import { Button } from '@/components/ui/button';
 import {
   Select,
   SelectContent,
@@ -14,471 +26,505 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  MapPin,
-  Briefcase,
-  DollarSign,
-  Calendar,
-  CheckCircle,
-  Clock,
-  AlertCircle,
-  TrendingUp,
-  MessageSquare,
-  Phone,
-  Mail,
-} from 'lucide-react';
-import { format } from 'date-fns';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { formatSalaryRange } from '@/lib/jobDisplay';
+import { useJobs } from '@/context/JobContext';
+import { humanizeEnum } from '@/lib/jobDisplay';
+import { withdrawApplication, type ApplicationStatus } from '@/lib/services/jobService';
+import { showToast } from '@/components/Toast';
+import { getApiErrorMessage } from '@/lib/apiClient';
+import { AddedByCompanies } from '@/components/talent/AddedByCompanies';
 
-const STATUS_CONFIG = {
-  applied: {
-    color: 'bg-blue-100 text-blue-800',
+/**
+ * Jobseeker view of their applications and upcoming interviews.
+ *
+ * Statuses are the backend's uppercase enum values. The previous version
+ * compared against lowercase strings such as 'shortlisted' and 'offer_received',
+ * which never matched, so every counter displayed 0.
+ */
+
+const STATUS_CONFIG: Record<
+  ApplicationStatus,
+  { color: string; icon: JSX.Element; label: string }
+> = {
+  APPLIED: {
+    color: 'bg-transparent text-foreground border-foreground/30',
     icon: <Clock className="h-4 w-4" />,
     label: 'Applied',
   },
-  shortlisted: {
-    color: 'bg-purple-100 text-purple-800',
+  SHORTLISTED: {
+    color: 'bg-foreground text-background border-transparent',
     icon: <CheckCircle className="h-4 w-4" />,
     label: 'Shortlisted',
   },
-  interview_scheduled: {
-    color: 'bg-orange-100 text-orange-800',
+  INTERVIEW_SCHEDULED: {
+    color: 'bg-warning/10 text-warning border-transparent',
     icon: <Calendar className="h-4 w-4" />,
     label: 'Interview Scheduled',
   },
-  interviewed: {
-    color: 'bg-indigo-100 text-indigo-800',
-    icon: <MessageSquare className="h-4 w-4" />,
-    label: 'Interviewed',
-  },
-  offer_received: {
-    color: 'bg-green-100 text-green-800',
+  HIRED: {
+    color: 'bg-success/10 text-success border-transparent',
     icon: <TrendingUp className="h-4 w-4" />,
-    label: 'Offer Received',
+    label: 'Hired',
   },
-  rejected: {
-    color: 'bg-red-100 text-red-800',
+  REJECTED: {
+    color: 'bg-destructive/10 text-destructive border-transparent',
     icon: <AlertCircle className="h-4 w-4" />,
-    label: 'Rejected',
+    label: 'Not Selected',
   },
-  pending: {
-    color: 'bg-gray-100 text-gray-800',
-    icon: <Clock className="h-4 w-4" />,
-    label: 'Pending',
+  WITHDRAWN: {
+    color: 'bg-muted text-muted-foreground border-transparent',
+    icon: <XCircle className="h-4 w-4" />,
+    label: 'Withdrawn',
   },
 };
 
+const formatDate = (value?: string | null, pattern = 'dd MMM yyyy') => {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '—' : format(date, pattern);
+};
+
 export default function ApplicationTrackingPage() {
-  const { user } = useAuth();
-  const { toast } = useToast();
+  const navigate = useNavigate();
   const {
     appliedJobs,
     isLoadingApplications,
     interviews,
+    isLoadingInterviews,
+    refreshApplications,
+    refreshInterviews,
+    savedJobs,
+    isLoadingSaved,
+    refreshSavedJobs,
+    unsaveJob,
   } = useJobs();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get('tab');
+  const tab = requestedTab === 'saved' || requestedTab === 'companies' ? requestedTab : 'applications';
+  const [unsavingId, setUnsavingId] = useState<number | null>(null);
 
-  const [filterStatus, setFilterStatus] = useState('all');
-  const [sortBy, setSortBy] = useState('recent');
+  const handleUnsave = async (jobId: number) => {
+    setUnsavingId(jobId);
+    try {
+      await unsaveJob(jobId);
+      showToast.success('Removed from saved jobs');
+    } catch (error) {
+      showToast.error(getApiErrorMessage(error, 'Could not remove the job'));
+    } finally {
+      setUnsavingId(null);
+    }
+  };
 
-  // Filter applications
+  // Statuses and interviews change on the employer side; fetch fresh on every visit.
+  useEffect(() => {
+    void refreshApplications();
+    void refreshInterviews();
+    void refreshSavedJobs();
+  }, [refreshApplications, refreshInterviews, refreshSavedJobs]);
+  const [withdrawingId, setWithdrawingId] = useState<number | null>(null);
+
+  const handleWithdraw = async (applicationId: number) => {
+    if (!window.confirm('Withdraw this application? The employer will no longer consider it.')) return;
+    setWithdrawingId(applicationId);
+    try {
+      await withdrawApplication(applicationId);
+      await refreshApplications();
+      showToast.success('Application withdrawn');
+    } catch (error) {
+      showToast.error(getApiErrorMessage(error, 'Could not withdraw the application'));
+    } finally {
+      setWithdrawingId(null);
+    }
+  };
+
+  const [filterStatus, setFilterStatus] = useState<'all' | ApplicationStatus>('all');
+  const [sortBy, setSortBy] = useState<'recent' | 'oldest' | 'company'>('recent');
+
   const filteredApplications = useMemo(() => {
-    let filtered = appliedJobs || [];
+    let filtered = [...appliedJobs];
 
     if (filterStatus !== 'all') {
-      filtered = filtered.filter(app => app.applicationStatus === filterStatus);
+      filtered = filtered.filter((app) => app.applicationStatus === filterStatus);
     }
 
-    // Sort
-    switch (sortBy) {
-      case 'recent':
-        filtered.sort((a, b) => new Date(b.appliedAt).getTime() - new Date(a.appliedAt).getTime());
-        break;
-      case 'oldest':
-        filtered.sort((a, b) => new Date(a.appliedAt).getTime() - new Date(b.appliedAt).getTime());
-        break;
-      default:
-        break;
-    }
+    filtered.sort((a, b) => {
+      if (sortBy === 'company') return a.companyName.localeCompare(b.companyName);
+      const left = new Date(a.appliedAt).getTime();
+      const right = new Date(b.appliedAt).getTime();
+      return sortBy === 'oldest' ? left - right : right - left;
+    });
 
     return filtered;
   }, [appliedJobs, filterStatus, sortBy]);
 
-  // Calculate stats
-  const stats = useMemo(() => {
-    const applications = appliedJobs || [];
-    return {
-      total: applications.length,
-      shortlisted: applications.filter(a => a.applicationStatus === 'shortlisted').length,
-      interviewed: applications.filter(a => a.applicationStatus === 'interviewed').length,
-      offers: applications.filter(a => a.applicationStatus === 'offer_received').length,
-      rejected: applications.filter(a => a.applicationStatus === 'rejected').length,
-    };
-  }, [appliedJobs]);
+  const stats = useMemo(
+    () => ({
+      total: appliedJobs.length,
+      shortlisted: appliedJobs.filter((a) => a.applicationStatus === 'SHORTLISTED').length,
+      interviewing: appliedJobs.filter((a) => a.applicationStatus === 'INTERVIEW_SCHEDULED')
+        .length,
+      hired: appliedJobs.filter((a) => a.applicationStatus === 'HIRED').length,
+      rejected: appliedJobs.filter((a) => a.applicationStatus === 'REJECTED').length,
+    }),
+    [appliedJobs]
+  );
 
-  // Upcoming interviews
   const upcomingInterviews = useMemo(() => {
-    if (!interviews) return [];
-    const now = new Date();
+    const now = Date.now();
     return interviews
-      .filter(int => new Date(int.scheduledDatetime) > now)
-      .sort((a, b) => new Date(a.scheduledDatetime).getTime() - new Date(b.scheduledDatetime).getTime())
+      .filter(
+        (interview) =>
+          (interview.status === 'SCHEDULED' || interview.status === 'RESCHEDULED') &&
+          new Date(interview.scheduledDatetime).getTime() > now
+      )
+      .sort(
+        (a, b) =>
+          new Date(a.scheduledDatetime).getTime() - new Date(b.scheduledDatetime).getTime()
+      )
       .slice(0, 5);
   }, [interviews]);
 
+  // Everything that has happened or been called off, newest first.
+  const pastInterviews = useMemo(() => {
+    const now = Date.now();
+    return interviews
+      .filter(
+        (interview) =>
+          interview.status === 'COMPLETED' ||
+          interview.status === 'CANCELLED' ||
+          new Date(interview.scheduledDatetime).getTime() <= now
+      )
+      .sort((a, b) => new Date(b.scheduledDatetime).getTime() - new Date(a.scheduledDatetime).getTime());
+  }, [interviews]);
+  const [showPast, setShowPast] = useState(false);
+
   return (
-    <div className="min-h-screen bg-gray-50 py-8">
-      <div className="max-w-6xl mx-auto px-4">
-        {/* Header */}
+    <div className="min-h-screen bg-background">
+      <Header />
+
+      <main className="container mx-auto px-4 py-8">
         <div className="mb-8">
-          <h1 className="text-3xl font-bold mb-2">Application Tracking</h1>
-          <p className="text-gray-600">Track all your job applications and interviews in one place</p>
+          <p className="eyebrow mb-2">Your search</p>
+          <h1 className="text-4xl sm:text-[2.75rem] leading-[1.1] mb-2">Applications</h1>
+          <p className="text-muted-foreground">
+            Every application and interview in one place.
+          </p>
         </div>
 
-        {/* Stats Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mb-8">
-          <Card>
-            <CardContent className="pt-6">
-              <div className="text-center">
-                <p className="text-3xl font-bold text-blue-600">{stats.total}</p>
-                <p className="text-sm text-gray-600 mt-2">Total Applications</p>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="pt-6">
-              <div className="text-center">
-                <p className="text-3xl font-bold text-purple-600">{stats.shortlisted}</p>
-                <p className="text-sm text-gray-600 mt-2">Shortlisted</p>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="pt-6">
-              <div className="text-center">
-                <p className="text-3xl font-bold text-indigo-600">{stats.interviewed}</p>
-                <p className="text-sm text-gray-600 mt-2">Interviewed</p>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="pt-6">
-              <div className="text-center">
-                <p className="text-3xl font-bold text-green-600">{stats.offers}</p>
-                <p className="text-sm text-gray-600 mt-2">Offers</p>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="pt-6">
-              <div className="text-center">
-                <p className="text-3xl font-bold text-red-600">{stats.rejected}</p>
-                <p className="text-sm text-gray-600 mt-2">Rejected</p>
-              </div>
-            </CardContent>
-          </Card>
+        {/* Stats */}
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-px mb-8 overflow-hidden rounded-lg border border-border bg-border">
+          {[
+            { label: 'Applications', value: stats.total, tone: 'text-foreground' },
+            { label: 'Shortlisted', value: stats.shortlisted, tone: 'text-foreground' },
+            { label: 'Interviewing', value: stats.interviewing, tone: 'text-warning' },
+            { label: 'Hired', value: stats.hired, tone: 'text-success' },
+            { label: 'Not selected', value: stats.rejected, tone: 'text-destructive' },
+          ].map((stat) => (
+            <div key={stat.label} className="bg-card p-5">
+              <p className="eyebrow">{stat.label}</p>
+              <p className={`mt-3 font-display text-4xl ${stat.tone}`}>{stat.value}</p>
+            </div>
+          ))}
         </div>
 
-        {/* Main Content */}
-        <Tabs defaultValue="applications" className="space-y-4">
-          <TabsList className="grid w-full grid-cols-2 max-w-sm">
-            <TabsTrigger value="applications">Applications</TabsTrigger>
-            <TabsTrigger value="interviews">Interviews ({upcomingInterviews.length})</TabsTrigger>
+        {/* Interviews: always shown, so "none yet" is distinguishable from "not loaded" */}
+        <Card className="mb-8">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Calendar className="h-5 w-5" />
+                Upcoming interviews
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {isLoadingInterviews ? (
+                <Skeleton className="h-20 w-full" />
+              ) : (
+                upcomingInterviews.map((interview) => (
+                  <div
+                    key={interview.interviewId}
+                    className="flex flex-col md:flex-row md:items-center justify-between gap-3 rounded-lg border p-4"
+                  >
+                    <div>
+                      <p className="font-semibold">{interview.jobTitle}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {humanizeEnum(interview.interviewType)} interview
+                      </p>
+                      {interview.interviewerDetails && (
+                        <p className="text-sm text-muted-foreground">
+                          With {interview.interviewerDetails}
+                        </p>
+                      )}
+                    </div>
+                    <div className="text-sm md:text-right">
+                      <p className="font-medium">
+                        {formatDate(interview.scheduledDatetime, "dd MMM yyyy 'at' h:mm a")}
+                      </p>
+                      {interview.locationOrLink && (
+                        <p className="flex items-center gap-1 text-muted-foreground md:justify-end">
+                          <Video className="h-3 w-3" />
+                          {/^https?:\/\//i.test(interview.locationOrLink) ? (
+                            <a
+                              href={interview.locationOrLink}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-primary underline underline-offset-2 break-all"
+                            >
+                              {interview.locationOrLink}
+                            </a>
+                          ) : (
+                            interview.locationOrLink
+                          )}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+              {!isLoadingInterviews && upcomingInterviews.length === 0 && (
+                <p className="text-sm text-muted-foreground">
+                  No upcoming interviews. When an employer schedules one, it appears here.
+                </p>
+              )}
+              {pastInterviews.length > 0 && (
+                <div className="pt-2">
+                  <button className="text-sm underline text-muted-foreground" onClick={() => setShowPast((v) => !v)}>
+                    {showPast ? 'Hide' : 'Show'} past interviews ({pastInterviews.length})
+                  </button>
+                  {showPast && (
+                    <div className="mt-3 space-y-2">
+                      {pastInterviews.map((interview) => (
+                        <div key={interview.interviewId} className="flex flex-wrap justify-between gap-2 rounded-md border p-3 text-sm">
+                          <span>
+                            <span className="font-medium">{interview.jobTitle}</span>
+                            <span className="text-muted-foreground"> · {humanizeEnum(interview.interviewType)}</span>
+                          </span>
+                          <span className="text-muted-foreground">
+                            {formatDate(interview.scheduledDatetime, "dd MMM yyyy 'at' h:mm a")} · {humanizeEnum(interview.status)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+        <Tabs
+          value={tab}
+          onValueChange={(value) => setSearchParams(value === 'applications' ? {} : { tab: value }, { replace: true })}
+        >
+          <TabsList className="mb-6">
+            <TabsTrigger value="applications">Applications ({appliedJobs.length})</TabsTrigger>
+            <TabsTrigger value="saved">Saved jobs ({savedJobs.length})</TabsTrigger>
+            <TabsTrigger value="companies">Added by companies</TabsTrigger>
           </TabsList>
 
-          {/* APPLICATIONS TAB */}
-          <TabsContent value="applications" className="space-y-4">
-            {/* Filters */}
-            <div className="flex gap-4 flex-wrap">
-              <Select value={filterStatus} onValueChange={setFilterStatus}>
-                <SelectTrigger className="w-48">
-                  <SelectValue placeholder="All statuses" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Statuses</SelectItem>
-                  {Object.entries(STATUS_CONFIG).map(([key, config]) => (
-                    <SelectItem key={key} value={key}>
-                      {config.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+          <TabsContent value="companies">
+            <AddedByCompanies />
+          </TabsContent>
 
-              <Select value={sortBy} onValueChange={setSortBy}>
-                <SelectTrigger className="w-40">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="recent">Most Recent</SelectItem>
-                  <SelectItem value="oldest">Oldest First</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+          <TabsContent value="applications">
+        {/* Filters */}
+        <div className="flex flex-col sm:flex-row gap-3 mb-6">
+          <Select
+            value={filterStatus}
+            onValueChange={(value) => setFilterStatus(value as 'all' | ApplicationStatus)}
+          >
+            <SelectTrigger className="w-full sm:w-56">
+              <SelectValue placeholder="Filter by status" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All statuses</SelectItem>
+              {(Object.keys(STATUS_CONFIG) as ApplicationStatus[]).map((status) => (
+                <SelectItem key={status} value={status}>
+                  {STATUS_CONFIG[status].label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
-            {/* Applications List */}
+          <Select value={sortBy} onValueChange={(value) => setSortBy(value as typeof sortBy)}>
+            <SelectTrigger className="w-full sm:w-48">
+              <SelectValue placeholder="Sort by" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="recent">Most recent</SelectItem>
+              <SelectItem value="oldest">Oldest first</SelectItem>
+              <SelectItem value="company">Company name</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        {/* Applications */}
+        <div className="space-y-4">
+          {isLoadingApplications ? (
+            Array.from({ length: 3 }).map((_, index) => (
+              <Skeleton key={index} className="h-32 w-full rounded-lg" />
+            ))
+          ) : filteredApplications.length === 0 ? (
+            <Card>
+              <CardContent className="py-12 text-center">
+                <Briefcase className="h-10 w-10 mx-auto mb-4 text-muted-foreground/50" />
+                <h3 className="text-lg font-semibold mb-2">
+                  {appliedJobs.length === 0
+                    ? 'You have not applied to any jobs yet'
+                    : 'No applications match this filter'}
+                </h3>
+                <p className="text-muted-foreground mb-4">
+                  {appliedJobs.length === 0
+                    ? 'Browse open roles and submit your first application.'
+                    : 'Try a different status filter.'}
+                </p>
+                {appliedJobs.length === 0 && (
+                  <Button onClick={() => navigate('/find-jobs')}>Browse jobs</Button>
+                )}
+              </CardContent>
+            </Card>
+          ) : (
+            filteredApplications.map((application) => {
+              const status =
+                STATUS_CONFIG[application.applicationStatus] ?? STATUS_CONFIG.APPLIED;
+
+              return (
+                <Card
+                  key={application.applicationId}
+                  className="cursor-pointer transition-colors hover:border-primary/40"
+                  onClick={() => navigate(`/job/${application.jobId}`)}
+                >
+                  <CardContent className="pt-6">
+                    <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+                      <div className="space-y-2">
+                        <h3 className="text-lg font-semibold">{application.jobTitle}</h3>
+                        <p className="text-muted-foreground">{application.companyName}</p>
+
+                        <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
+                          {application.jobLocation && (
+                            <span className="flex items-center gap-1">
+                              <MapPin className="h-3 w-3" />
+                              {application.jobLocation}
+                            </span>
+                          )}
+                          <span className="flex items-center gap-1">
+                            <Clock className="h-3 w-3" />
+                            Applied {formatDate(application.appliedAt)}
+                          </span>
+                          {application.ratingByEmployer != null && (
+                            <span className="flex items-center gap-1">
+                              <Star className="h-3 w-3 fill-foreground text-foreground" />
+                              {application.ratingByEmployer}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col items-end gap-2 shrink-0">
+                        <Badge className={`${status.color} flex items-center gap-1`}>
+                          {status.icon}
+                          {status.label}
+                        </Badge>
+                        <MessageApplicationButton
+                          applicationId={application.applicationId}
+                          label="Message employer"
+                          variant="ghost"
+                        />
+                        {['APPLIED', 'SHORTLISTED', 'INTERVIEW_SCHEDULED'].includes(
+                          application.applicationStatus
+                        ) && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={withdrawingId === application.applicationId}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void handleWithdraw(application.applicationId);
+                            }}
+                          >
+                            {withdrawingId === application.applicationId ? 'Withdrawing…' : 'Withdraw'}
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })
+          )}
+        </div>
+          </TabsContent>
+
+          <TabsContent value="saved">
             <div className="space-y-4">
-              {filteredApplications.length === 0 ? (
+              {isLoadingSaved && savedJobs.length === 0 ? (
+                <Skeleton className="h-24 w-full rounded-lg" />
+              ) : savedJobs.length === 0 ? (
                 <Card>
                   <CardContent className="py-12 text-center">
-                    <p className="text-gray-500">No applications found</p>
+                    <Briefcase className="h-10 w-10 mx-auto mb-4 text-muted-foreground/50" />
+                    <h3 className="text-lg font-semibold mb-2">No saved jobs</h3>
+                    <p className="text-muted-foreground mb-4">
+                      Tap the heart on any job to keep it here for later.
+                    </p>
+                    <Button onClick={() => navigate('/find-jobs')}>Browse jobs</Button>
                   </CardContent>
                 </Card>
               ) : (
-                filteredApplications.map(application => {
-                  const config = STATUS_CONFIG[application.applicationStatus] || STATUS_CONFIG.pending;
-
-                  return (
-                    <Card key={application.applicationId} className="hover:shadow-md transition-all">
-                      <CardContent className="p-6">
-                        <div className="flex justify-between items-start gap-4 mb-4">
-                          <div className="flex-1">
-                            <h3 className="text-lg font-semibold mb-1">
-                              {application.jobTitle}
-                            </h3>
-                            <p className="text-gray-600 font-medium mb-3">
-                              {application.companyName}
-                            </p>
-
-                            {/* Job Details */}
-                            <div className="flex flex-wrap gap-4 text-sm text-gray-600 mb-4">
-                              {application.location && (
-                                <div className="flex items-center gap-1">
-                                  <MapPin size={16} />
-                                  {application.location}
-                                </div>
-                              )}
-                              {application.salary && (
-                                <div className="flex items-center gap-1">
-                                  <DollarSign size={16} />
-                                  ₹{application.salary}/yr
-                                </div>
-                              )}
-                              {application.jobType && (
-                                <div className="flex items-center gap-1">
-                                  <Briefcase size={16} />
-                                  {application.jobType}
-                                </div>
-                              )}
-                            </div>
-
-                            {/* Applied Date */}
-                            <div className="flex items-center gap-2 text-sm text-gray-600">
-                              <Calendar size={16} />
-                              Applied {format(new Date(application.appliedAt), 'MMM dd, yyyy')}
-                            </div>
-                          </div>
-
-                          {/* Status Badge */}
-                          <div className="text-right">
-                            <Badge className={`${config.color} gap-2 mb-4`}>
-                              {config.icon}
-                              {config.label}
-                            </Badge>
-
-                            {/* Rating if available */}
-                            {application.ratingByEmployer && (
-                              <div className="mt-2">
-                                <p className="text-xs text-gray-600">Employer Rating</p>
-                                <div className="flex items-center gap-1 mt-1">
-                                  <span className="text-lg font-bold text-yellow-500">
-                                    {application.ratingByEmployer}
-                                  </span>
-                                  <span className="text-sm text-yellow-500">/5</span>
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Timeline or Additional Info */}
-                        <div className="border-t pt-4 mt-4 grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
-                          {application.lastUpdatedAt && (
-                            <div>
-                              <p className="text-gray-600">Last Update</p>
-                              <p className="font-medium">
-                                {format(new Date(application.lastUpdatedAt), 'MMM dd, yyyy')}
-                              </p>
-                            </div>
-                          )}
-
-                          {application.interviewsCount !== undefined && (
-                            <div>
-                              <p className="text-gray-600">Interviews</p>
-                              <p className="font-medium">{application.interviewsCount} interview(s)</p>
-                            </div>
-                          )}
-
-                          {application.rejectionReason && (
-                            <div>
-                              <p className="text-gray-600">Rejection Reason</p>
-                              <p className="font-medium text-red-600">
-                                {application.rejectionReason}
-                              </p>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Action Buttons */}
-                        <div className="flex gap-2 mt-4 pt-4 border-t">
-                          {application.companyContactPhone && (
-                            <Button variant="outline" size="sm" className="gap-2">
-                              <Phone size={16} />
-                              Call
-                            </Button>
-                          )}
-                          {application.companyContactEmail && (
-                            <Button variant="outline" size="sm" className="gap-2">
-                              <Mail size={16} />
-                              Email
-                            </Button>
-                          )}
-                          <Button variant="outline" size="sm" className="gap-2">
-                            <MessageSquare size={16} />
-                            Message
-                          </Button>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  );
-                })
-              )}
-            </div>
-          </TabsContent>
-
-          {/* INTERVIEWS TAB */}
-          <TabsContent value="interviews" className="space-y-4">
-            {upcomingInterviews.length === 0 ? (
-              <Card>
-                <CardContent className="py-12 text-center">
-                  <Calendar className="h-12 w-12 text-gray-300 mx-auto mb-4" />
-                  <p className="text-gray-500">No upcoming interviews scheduled</p>
-                </CardContent>
-              </Card>
-            ) : (
-              <div className="space-y-4">
-                {upcomingInterviews.map(interview => (
+                savedJobs.map((saved) => (
                   <Card
-                    key={interview.interviewId}
-                    className="border-l-4 border-l-orange-500 hover:shadow-md transition-all"
+                    key={saved.savedJobId ?? saved.jobId}
+                    className="cursor-pointer transition-colors hover:border-primary/40"
+                    onClick={() => navigate(`/job/${saved.jobId}`)}
                   >
-                    <CardContent className="p-6">
-                      <div className="flex justify-between items-start gap-4">
-                        <div className="flex-1">
-                          <h3 className="text-lg font-semibold mb-1">
-                            {interview.jobTitle}
-                          </h3>
-                          <p className="text-gray-600 font-medium mb-4">
-                            {interview.companyName}
-                          </p>
-
-                          {/* Interview Details */}
-                          <div className="space-y-3">
-                            {/* Date and Time */}
-                            <div className="flex items-center gap-3 text-sm">
-                              <Calendar size={18} className="text-blue-600" />
-                              <div>
-                                <p className="text-gray-600">Scheduled</p>
-                                <p className="font-semibold">
-                                  {format(
-                                    new Date(interview.scheduledDatetime),
-                                    'MMMM dd, yyyy • HH:mm'
-                                  )}
-                                </p>
-                              </div>
-                            </div>
-
-                            {/* Interview Type */}
-                            {interview.interviewType && (
-                              <div className="flex items-center gap-3 text-sm">
-                                <Briefcase size={18} className="text-indigo-600" />
-                                <div>
-                                  <p className="text-gray-600">Type</p>
-                                  <p className="font-semibold capitalize">
-                                    {interview.interviewType.replace('_', ' ')}
-                                  </p>
-                                </div>
-                              </div>
+                    <CardContent className="pt-6">
+                      <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+                        <div className="space-y-2">
+                          <h3 className="text-lg font-semibold">{saved.jobTitle}</h3>
+                          <p className="text-muted-foreground">{saved.companyName}</p>
+                          <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
+                            {saved.jobLocation && (
+                              <span className="flex items-center gap-1">
+                                <MapPin className="h-3 w-3" />
+                                {saved.jobLocation}
+                                {saved.isRemote && ' · Remote'}
+                              </span>
                             )}
-
-                            {/* Location/Link */}
-                            {interview.locationOrLink && (
-                              <div className="flex items-center gap-3 text-sm">
-                                <MapPin size={18} className="text-red-600" />
-                                <div>
-                                  <p className="text-gray-600">
-                                    {interview.interviewType?.includes('video') ? 'Meeting Link' : 'Location'}
-                                  </p>
-                                  <p className="font-semibold break-all">
-                                    {interview.locationOrLink}
-                                  </p>
-                                </div>
-                              </div>
-                            )}
-
-                            {/* Interviewer */}
-                            {interview.interviewerName && (
-                              <div className="flex items-center gap-3 text-sm">
-                                <MessageSquare size={18} className="text-purple-600" />
-                                <div>
-                                  <p className="text-gray-600">Interviewer</p>
-                                  <p className="font-semibold">{interview.interviewerName}</p>
-                                </div>
-                              </div>
+                            <span>{formatSalaryRange(saved.minSalary, saved.maxSalary)}</span>
+                            {saved.applicationDeadline && (
+                              <span>Apply by {formatDate(saved.applicationDeadline)}</span>
                             )}
                           </div>
                         </div>
-
-                        {/* Status Badge */}
-                        <Badge className="bg-orange-100 text-orange-800 gap-2">
-                          <Calendar size={14} />
-                          Upcoming
-                        </Badge>
-                      </div>
-
-                      {/* Action Buttons */}
-                      <div className="flex gap-2 mt-6 pt-4 border-t">
-                        {interview.locationOrLink && interview.interviewType?.includes('video') && (
-                          <Button 
-                            className="gap-2 bg-blue-600 hover:bg-blue-700"
-                            onClick={() => {
-                              window.open(interview.locationOrLink, '_blank');
+                        <div className="flex flex-col items-end gap-2 shrink-0">
+                          {saved.hasApplied ? (
+                            <Badge variant="secondary">Applied</Badge>
+                          ) : saved.jobStatus && saved.jobStatus !== 'ACTIVE' ? (
+                            <Badge variant="secondary">No longer open</Badge>
+                          ) : null}
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={unsavingId === saved.jobId}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void handleUnsave(saved.jobId);
                             }}
                           >
-                            <MessageSquare size={16} />
-                            Join Meeting
+                            {unsavingId === saved.jobId ? 'Removing…' : 'Remove'}
                           </Button>
-                        )}
-                        <Button 
-                          variant="outline" 
-                          className="gap-2"
-                          onClick={() => {
-                            toast({ description: "Message functionality coming soon" });
-                          }}
-                        >
-                          <MessageSquare size={16} />
-                          Message Interviewer
-                        </Button>
-                        <Button 
-                          variant="outline" 
-                          className="gap-2"
-                          onClick={() => {
-                            toast({ description: "Reschedule functionality coming soon" });
-                          }}
-                        >
-                          <Calendar size={16} />
-                          Reschedule
-                        </Button>
+                        </div>
                       </div>
                     </CardContent>
                   </Card>
-                ))}
-              </div>
-            )}
+                ))
+              )}
+            </div>
           </TabsContent>
         </Tabs>
-      </div>
+      </main>
+
+      <Footer />
     </div>
   );
 }

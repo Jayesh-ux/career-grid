@@ -1,190 +1,159 @@
-import { useState, useEffect } from "react";
-import { Search, MapPin, Building, TrendingUp, Users, Star, LogIn, UserPlus } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
+import { useState } from "react";
+import { ArrowRight, MapPin, Search } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import heroImage from "@/assets/hero-bg.jpg";
+import { format } from "date-fns";
+import { useAuth } from "@/context/AuthContext";
+import { browseJobs } from "@/lib/services/jobService";
+import { getAllCompaniesPage } from "@/lib/services/profileService";
+import { Button } from "@/components/ui/button";
 
+const POPULAR = ["Software engineer", "Product manager", "Data analyst", "UX designer", "Marketing"];
+
+/**
+ * Front page. A large serif headline, a dateline, and one long search bar,
+ * set like the opening of a newspaper section rather than a hero banner.
+ */
 export default function HeroSection() {
-  const [searchQuery, setSearchQuery] = useState("");
-  const [location, setLocation] = useState("");
-  const [isVisible, setIsVisible] = useState(false);
+  const [keyword, setKeyword] = useState("");
+  const [place, setPlace] = useState("");
   const navigate = useNavigate();
-  // Auth removed — simplified CTAs
+  const { user, isAuthenticated } = useAuth();
+  const isEmployer = isAuthenticated && user?.userType === "EMPLOYER";
 
-  useEffect(() => {
-    setIsVisible(true);
-  }, []);
+  // Real counts only; the section hides a figure until there is one to show.
+  const { data: jobCount } = useQuery({
+    queryKey: ["stat-open-jobs"],
+    queryFn: async () => (await browseJobs({ page: 0, size: 1 })).totalElements ?? 0,
+  });
+  const { data: companyCount } = useQuery({
+    queryKey: ["stat-companies"],
+    queryFn: async () => ((await getAllCompaniesPage(0, 1)) as { totalElements?: number }).totalElements ?? 0,
+  });
 
-  const stats = [
-    { label: "Active Jobs", value: "50K+", icon: TrendingUp },
-    { label: "Companies", value: "10K+", icon: Building },
-    { label: "Job Seekers", value: "2M+", icon: Users },
-    { label: "Success Rate", value: "95%", icon: Star },
-  ];
-
-  const popularSearches = [
-    "Frontend Developer",
-    "Product Manager",
-    "Data Scientist",
-    "UX Designer",
-    "Marketing Manager",
-    "Software Engineer",
-  ];
-
-  const handleSearch = () => {
+  const search = (event?: React.FormEvent, term = keyword) => {
+    event?.preventDefault();
     const params = new URLSearchParams();
-    if (searchQuery) params.append('search', searchQuery);
-    if (location) params.append('location', location);
-    
+    if (term.trim()) params.append("search", term.trim());
+    if (place.trim()) params.append("location", place.trim());
     const query = params.toString();
-    navigate(`/find-jobs${query ? '?' + query : ''}`);
+    navigate(`/find-jobs${query ? `?${query}` : ""}`);
   };
 
-  const handleExplore = () => navigate('/find-jobs');
+  const figures = [
+    { value: jobCount, label: jobCount === 1 ? "open role" : "open roles" },
+    { value: companyCount, label: companyCount === 1 ? "company hiring" : "companies hiring" },
+  ].filter((f) => typeof f.value === "number" && f.value > 0);
 
   return (
-    <section className="relative overflow-hidden py-12 sm:py-16 md:py-20 lg:py-32 min-h-screen flex items-center">
-      {/* Background Image with Overlay */}
-      <div className="absolute inset-0 z-0">
-        <img
-          src={heroImage}
-          alt="Professional workspace"
-          className="w-full h-full object-cover"
-        />
-        <div className="absolute inset-0 bg-gradient-to-br from-background/95 via-background/90 to-background/95 backdrop-blur-sm" />
-      </div>
+    <section className="relative">
+      <div className="container mx-auto px-4 sm:px-6 lg:px-8 pt-8 sm:pt-12 lg:pt-16 pb-6 lg:pb-8">
+        {/* Dateline */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-foreground/15 pb-3">
+          <p className="eyebrow">{format(new Date(), "EEEE, d MMMM yyyy")}</p>
+          {figures.length > 0 && (
+            <p className="eyebrow">
+              {figures.map((f, i) => (
+                <span key={f.label}>
+                  {i > 0 && <span className="mx-2 text-foreground/30">/</span>}
+                  <span className="text-foreground">{f.value!.toLocaleString("en-IN")}</span> {f.label}
+                </span>
+              ))}
+            </p>
+          )}
+        </div>
 
-      {/* Content */}
-      <div className="relative z-10 container mx-auto px-4 sm:px-6 lg:px-8 flex flex-col justify-center items-center">
-        <div className="max-w-6xl w-full mx-auto">
-          <div className="grid lg:grid-cols-2 gap-8 lg:gap-12 items-center">
-            {/* Left Content */}
-            <div className="flex flex-col justify-center items-center lg:items-start space-y-6">
-              {/* Badge with scroll animation */}
-              <div className={`transform transition-all duration-1000 ${isVisible ? 'translate-y-0 opacity-100' : 'translate-y-10 opacity-0'}`}>
-                <Badge 
-                  className="bg-primary/20 text-primary border-primary/30 hover:bg-primary/30 transition-colors duration-300 inline-flex"
-                >
-                  🚀 Join 2M+ Professionals
-                </Badge>
-              </div>
-              
-              {/* Main Heading with staggered animation */}
-              <div className={`space-y-4 transform transition-all duration-1000 delay-200 ${isVisible ? 'translate-y-0 opacity-100' : 'translate-y-10 opacity-0'}`}>
-                <h1 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl xl:text-7xl font-bold leading-tight text-center lg:text-left">
-                  Discover Your{" "}
-                  <span className="gradient-text">Perfect Job</span>
-                  <br className="hidden sm:block" />
-                  <span className="block mt-2">Match Today</span>
-                </h1>
-                
-                <p className="text-base sm:text-lg md:text-xl text-muted-foreground max-w-2xl lg:max-w-none text-center lg:text-left mx-auto lg:mx-0">
-                  Connect with top employers, explore opportunities, and advance your career with our AI-powered job matching platform.
-                </p>
-              </div>
-
-              {/* CTA Button — simplified (auth removed) */}
-              <div className={`transform transition-all duration-1000 delay-400 ${isVisible ? 'translate-y-0 opacity-100' : 'translate-y-10 opacity-0'}`}>
-                <Button 
-                  size="lg"
-                  onClick={handleExplore}
-                  className="w-full sm:w-auto h-12 px-8 bg-gradient-primary hover:shadow-button btn-glow text-primary-foreground font-semibold"
-                >
-                  Explore Jobs
-                </Button>
-              </div>
-            </div>
-
-            {/* Right Content - Search Card */}
-            <div className={`flex justify-center items-center transform transition-all duration-1000 delay-600 ${isVisible ? 'translate-y-0 opacity-100' : 'translate-y-10 opacity-0'}`}>
-              <div className="bg-card/80 backdrop-blur-xl border border-border/50 rounded-3xl p-6 sm:p-8 shadow-card w-full max-w-md mx-auto">
-                <h3 className="text-xl font-semibold mb-6 text-center">Quick Job Search</h3>
-                <div className="space-y-4">
-                  <div className="relative">
-                    <Search className="absolute left-4 top-1/2 transform -translate-y-1/2 h-5 w-5 text-muted-foreground" />
-                    <Input
-                      placeholder="Job title, keywords, or company"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      className="pl-12 h-12 text-base border-border/50 focus:border-primary/50 bg-background/50"
-                    />
-                  </div>
-                  
-                  <div className="relative">
-                    <MapPin className="absolute left-4 top-1/2 transform -translate-y-1/2 h-5 w-5 text-muted-foreground" />
-                    <Input
-                      placeholder="City, state, or remote"
-                      value={location}
-                      onChange={(e) => setLocation(e.target.value)}
-                      className="pl-12 h-12 text-base border-border/50 focus:border-primary/50 bg-background/50"
-                    />
-                  </div>
-                  
-                  <Button 
-                    onClick={handleSearch}
-                    size="lg"
-                    className="w-full h-12 bg-gradient-primary hover:shadow-button btn-glow text-primary-foreground font-semibold"
-                  >
-                    Search Jobs
-                  </Button>
-                </div>
-
-                {/* Popular Searches */}
-                <div className="mt-6">
-                  <p className="text-sm text-muted-foreground mb-3 text-center">Popular searches:</p>
-                  <div className="flex flex-wrap gap-2 justify-center">
-                    {popularSearches.slice(0, 4).map((search, index) => (
-                      <Badge
-                        key={index}
-                        variant="secondary"
-                        className="cursor-pointer hover:bg-primary/20 hover:text-primary transition-colors duration-200 text-xs px-2 py-1"
-                        onClick={() => setSearchQuery(search)}
-                      >
-                        {search}
-                      </Badge>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
+        <div className="grid lg:grid-cols-12 gap-10 lg:gap-12 pt-10 lg:pt-14">
+          <div className="lg:col-span-8">
+            <h1 className="text-[2.75rem] leading-[1.02] sm:text-6xl lg:text-[5.5rem] xl:text-[6.25rem]">
+              {isEmployer ? (
+                <>
+                  Hire the people who&rsquo;ll <span className="accent-italic">build</span> what&rsquo;s next.
+                </>
+              ) : (
+                <>
+                  Work that <span className="accent-italic">fits</span> the life you want.
+                </>
+              )}
+            </h1>
           </div>
 
-          {/* Stats */}
-          <div className={`grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 mt-12 lg:mt-16 max-w-4xl mx-auto justify-center items-center transform transition-all duration-1000 delay-800 ${isVisible ? 'translate-y-0 opacity-100' : 'translate-y-10 opacity-0'}`}>
-            {stats.map((stat, index) => (
-              <div
-                key={index}
-                className="text-center space-y-2 bg-card/40 backdrop-blur-sm rounded-2xl p-4 border border-border/30 hover:bg-card/60 transition-all duration-300 group flex flex-col items-center"
-                style={{ 
-                  animationDelay: `${800 + index * 100}ms`,
-                  transform: isVisible ? 'translateY(0)' : 'translateY(20px)',
-                  opacity: isVisible ? 1 : 0,
-                  transition: `all 0.6s ease-out ${800 + index * 100}ms`
-                }}
-              >
-                <div className="flex justify-center">
-                  <div className="p-3 rounded-full bg-primary/20 text-primary group-hover:bg-primary/30 group-hover:scale-110 transition-all duration-300 flex items-center justify-center">
-                    <stat.icon className="h-5 w-5 sm:h-6 sm:w-6" />
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xl sm:text-2xl font-bold text-foreground">{stat.value}</div>
-                  <div className="text-xs sm:text-sm text-muted-foreground">{stat.label}</div>
-                </div>
-              </div>
-            ))}
+          <div className="lg:col-span-4 lg:border-l lg:border-foreground/15 lg:pl-8 flex flex-col justify-end gap-6">
+            <p className="text-lg leading-relaxed text-muted-foreground">
+              {isEmployer
+                ? "Post roles, review applicants, schedule interviews and hire, with your whole team working from one company plan."
+                : "Search open roles, read what employees say about a company, and follow every application and interview in one place."}
+            </p>
+            <div className="flex flex-wrap gap-3">
+              {isEmployer ? (
+                <>
+                  <Button size="lg" variant="accent" onClick={() => navigate("/post-job")}>Post a job</Button>
+                  <Button size="lg" variant="outline" onClick={() => navigate("/employer/jobs")}>My jobs</Button>
+                </>
+              ) : isAuthenticated ? (
+                <Button size="lg" variant="outline" onClick={() => navigate("/applications")}>
+                  My applications <ArrowRight className="h-4 w-4" />
+                </Button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => navigate("/auth?tab=register")}
+                  className="group inline-flex items-center gap-2 text-sm font-medium"
+                >
+                  <span className="link-draw">Hiring? Post your first job free</span>
+                  <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
+
+        {/* One long search line */}
+        <form
+          onSubmit={search}
+          role="search"
+          className="mt-12 lg:mt-16 grid grid-cols-1 md:grid-cols-[1fr_auto_minmax(12rem,0.5fr)_auto] items-stretch border border-foreground bg-card rounded-md overflow-hidden"
+        >
+          <label className="flex items-center gap-3 px-4 h-14 md:h-16">
+            <Search className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="sr-only">Role, skill or company</span>
+            <input
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              placeholder="Role, skill or company"
+              className="w-full bg-transparent text-base md:text-lg outline-none placeholder:text-muted-foreground"
+            />
+          </label>
+          <span className="hidden md:block w-px bg-foreground/20 my-3" aria-hidden="true" />
+          <label className="flex items-center gap-3 px-4 h-14 md:h-16 border-t border-foreground/15 md:border-t-0">
+            <MapPin className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="sr-only">City or remote</span>
+            <input
+              value={place}
+              onChange={(e) => setPlace(e.target.value)}
+              placeholder="City or remote"
+              className="w-full bg-transparent text-base md:text-lg outline-none placeholder:text-muted-foreground"
+            />
+          </label>
+          <Button type="submit" size="lg" variant="accent" className="h-14 md:h-16 rounded-none px-8 text-base">
+            Search
+          </Button>
+        </form>
+
+        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+          <span className="eyebrow">Popular</span>
+          {POPULAR.map((term) => (
+            <button
+              key={term}
+              type="button"
+              onClick={() => search(undefined, term)}
+              className="text-muted-foreground hover:text-foreground link-draw"
+            >
+              {term}
+            </button>
+          ))}
+        </div>
       </div>
-
-      {/* Decorative Elements */}
-      <div className="absolute top-20 left-10 w-20 h-20 bg-primary/10 rounded-full blur-xl floating" />
-      <div className="absolute bottom-20 right-10 w-32 h-32 bg-accent/10 rounded-full blur-xl floating" style={{ animationDelay: '1s' }} />
-      <div className="absolute top-1/2 left-1/4 w-16 h-16 bg-company-accent/10 rounded-full blur-xl floating" style={{ animationDelay: '2s' }} />
-
-      {/* Auth removed: modal and context cleaned up */}
     </section>
   );
 }

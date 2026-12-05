@@ -4,7 +4,7 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { CompanyReviewResponse, CreateCompanyReviewRequest, UpdateCompanyReviewRequest } from '@/api/types/openapi';
-import { CompanyReviewApi } from '@/lib/api';
+import { CompanyReviewApi } from '@/lib/services/profileService';
 
 /**
  * Hook: Get approved reviews for a company.
@@ -20,10 +20,11 @@ export function useCompanyReviews(companyId: number, onlyApproved: boolean = tru
 /**
  * Hook: Get my reviews (all reviews submitted by authenticated user).
  */
-export function useMyReviews() {
+export function useMyReviews(options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: ['my-reviews'],
     queryFn: () => CompanyReviewApi.getMyReviews(),
+    enabled: options.enabled ?? true,
   });
 }
 

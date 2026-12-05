@@ -8,15 +8,16 @@ import type {
   CreateEmployerProfileRequest,
   UpdateEmployerProfileRequest,
 } from '@/api/types/openapi';
-import { EmployerProfileApi } from '@/lib/api';
+import { EmployerProfileApi } from '@/lib/services/profileService';
 
 /**
  * Hook: Get my employer profile.
  */
-export function useMyEmployerProfile() {
+export function useMyEmployerProfile(options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: ['my-employer-profile'],
     queryFn: () => EmployerProfileApi.getMe(),
+    enabled: options.enabled ?? true,
   });
 }
 
@@ -41,6 +42,9 @@ export function useCreateEmployerProfile() {
       EmployerProfileApi.create(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['my-employer-profile'] });
+      // A new profile changes which plan applies and which companies the user admins.
+      queryClient.invalidateQueries({ queryKey: ['my-entitlement'] });
+      queryClient.invalidateQueries({ queryKey: ['my-companies'] });
       queryClient.invalidateQueries({
         queryKey: ['employer-profile-exists'],
       });

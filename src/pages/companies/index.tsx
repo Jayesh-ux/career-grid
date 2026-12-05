@@ -11,73 +11,40 @@
  * It also logs the raw response (remove the console.log when confirmed).
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useCompanies } from '@/hooks/useCompanies';
+import { toArray } from '@/lib/pagination';
+import type { CompanyResponse } from '@/lib/services/profileService';
+import { useCompanies, useSearchCompanies } from '@/hooks/useCompanies';
+import { useAuth } from '@/context/AuthContext';
+import { useMyEmployerProfile } from '@/hooks/useEmployerProfile';
 import { CompanyCard } from '@/components/CompanyCard';
 import { Pagination } from '@/components/Pagination';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { showToast } from '@/components/Toast';
 
 export function CompaniesListPage() {
   const navigate = useNavigate();
   const [currentPage, setCurrentPage] = useState<number>(0);
   const [pageSize] = useState<number>(10);
   const [searchTerm, setSearchTerm] = useState<string>('');
-  const [filteredCompanies, setFilteredCompanies] = useState<any[]>([]);
   const { data, isLoading, error } = useCompanies(currentPage, pageSize);
 
-  // Debug: log raw response so you can see the exact shape (remove later)
-  useEffect(() => {
-    if (data) {
-      // eslint-disable-next-line no-console
-      console.log('useCompanies response:', data);
-    }
-  }, [data]);
+  // The service already normalises Spring `Page` / HAL / bare-array payloads.
+  // Derived with useMemo: toArray returns a fresh array each render, so feeding it
+  // into an effect that sets state re-rendered forever.
+  const companies = useMemo(() => toArray<CompanyResponse>(data), [data]);
 
-  // Normalize companies from various possible paginated shapes
-  const companies: any[] =
-    (data && Array.isArray((data as any)?.companies) && (data as any).companies) ||
-    (data && Array.isArray((data as any)?.content) && (data as any).content) ||
-    (data && Array.isArray((data as any)?.items) && (data as any).items) ||
-    (Array.isArray(data) && data) ||
-    [];
-
-  // Update filtered companies when search term or companies change
-  useEffect(() => {
-    if (!companies) {
-      setFilteredCompanies([]);
-      return;
-    }
-
-    if (!searchTerm.trim()) {
-      setFilteredCompanies(companies);
-      return;
-    }
-
-    const term = searchTerm.toLowerCase();
-    const filtered = companies.filter((company: any) =>
-      (company?.companyName ?? '')
-        .toString()
-        .toLowerCase()
-        .includes(term) ||
-      (company?.description ?? '')
-        .toString()
-        .toLowerCase()
-        .includes(term) ||
-      (company?.industry ?? '')
-        .toString()
-        .toLowerCase()
-        .includes(term) ||
-      (company?.location ?? '')
-        .toString()
-        .toLowerCase()
-        .includes(term)
-    );
-    setFilteredCompanies(filtered);
-  }, [searchTerm, companies]);
+  // Search the whole directory on the server, not just the page currently loaded.
+  const trimmed = searchTerm.trim();
+  const { data: searchResults = [], isLoading: isSearching } = useSearchCompanies(trimmed);
+  const filteredCompanies = trimmed ? searchResults : companies;
+  const { user } = useAuth();
+  const isEmployer = user?.userType === 'EMPLOYER';
+  const { data: employerProfile, isLoading: employerLoading } = useMyEmployerProfile({ enabled: isEmployer });
+  // Company registration happens during employer profile set-up, so only offer it then.
+  const canRegisterCompany = isEmployer && !employerLoading && !employerProfile;
 
   const handleSearch = (value: string) => {
     setSearchTerm(value);
@@ -85,27 +52,27 @@ export function CompaniesListPage() {
   };
 
   if (error) {
-    // show toast once (optional)
-    showToast.error('Failed to load companies');
+    // The inline message is enough; a toast here fired again on every re-render.
     return (
       <div className="container mx-auto px-4 py-8">
-        <p className="text-red-600">Error loading companies. Please try again.</p>
+        <p className="text-destructive">Error loading companies. Please try again.</p>
       </div>
     );
   }
 
   // If your API returns page info under a different key, adapt this accordingly.
-  const pageInfo = (data as any)?.page ?? (data as any)?.pagination ?? null;
-  const totalPages = pageInfo?.totalPages ?? pageInfo?.totalPagesCount ?? 1;
+  // Spring's Page puts totalPages at the top level; newer PagedModel nests it under `page`.
+  const totalPages = (data as any)?.totalPages ?? (data as any)?.page?.totalPages ?? 1;
   const displayCompanies = searchTerm.trim() ? filteredCompanies : companies;
 
   return (
     <div className="container mx-auto px-4 py-8">
       <div className="flex items-center justify-between mb-6">
-        <h1 className="text-3xl font-bold">Companies</h1>
-        <Button onClick={() => navigate('/companies/new')}>
-          Add Company
-        </Button>
+        <h1 className="text-4xl sm:text-[2.75rem] leading-[1.1]">Companies</h1>
+        {canRegisterCompany && (
+          // Companies are registered as part of the employer profile set-up.
+          <Button onClick={() => navigate('/profile/employer/me')}>Register your company</Button>
+        )}
       </div>
 
       <div className="mb-6">
@@ -123,7 +90,7 @@ export function CompaniesListPage() {
         )}
       </div>
 
-      {isLoading ? (
+      {isLoading || (trimmed && isSearching) ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {[...Array(6)].map((_, i) => (
             <Skeleton key={i} className="h-48" />
@@ -131,7 +98,7 @@ export function CompaniesListPage() {
         </div>
       ) : displayCompanies.length === 0 ? (
         <div className="text-center py-12">
-          <p className="text-gray-500">
+          <p className="text-muted-foreground">
             {searchTerm ? "No companies found matching your search." : "No companies found."}
           </p>
         </div>

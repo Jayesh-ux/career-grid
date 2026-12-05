@@ -38,20 +38,24 @@ export function SubmitReviewPage() {
     resolver: zodResolver(CreateCompanyReviewSchema),
     defaultValues: {
       overallRating: 3,
-      workLifeBalanceRating: 3,
-      managementRating: 3,
-      benefitsRating: 3,
-      jobSecurityRating: 3,
+      workLifeBalance: 3,
+      management: 3,
+      salaryBenefits: 3,
+      careerGrowth: 3,
+      // Required by the schema; without a default (and an input) validation failed
+      // silently and the submit button appeared to do nothing.
+      culture: 3,
       pros: '',
       cons: '',
       jobTitle: '',
       employmentStatus: 'CURRENT',
-      anonymous: false,
+      isAnonymous: false,
+      reviewTitle: '',
     },
   });
 
   const onSubmit = (data: CreateCompanyReviewFormData) => {
-    submitReview(data as CreateCompanyReviewRequest, {
+    submitReview({ ...data, isCurrentEmployee: data.employmentStatus === 'CURRENT' } as CreateCompanyReviewRequest, {
       onSuccess: () => {
         showToast.success('Review submitted successfully! Pending approval.');
         navigate(`/companies/${id}`);
@@ -76,7 +80,12 @@ export function SubmitReviewPage() {
 
         <CardContent>
           <Form {...form}>
-            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+            <form
+              onSubmit={form.handleSubmit(onSubmit, () =>
+                showToast.error('Please fix the highlighted fields')
+              )}
+              className="space-y-6"
+            >
               {/* Overall Rating */}
               <FormField
                 control={form.control}
@@ -108,21 +117,22 @@ export function SubmitReviewPage() {
               <div className="grid grid-cols-2 gap-4">
                 <FormField
                   control={form.control}
-                  name="workLifeBalanceRating"
+                  name="workLifeBalance"
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel className="text-sm">Work-Life Balance</FormLabel>
                       <FormControl>
-                        <Input
-                          type="number"
-                          min={1}
-                          max={5}
-                          {...field}
-                          onChange={(e) =>
-                            field.onChange(e.target.value ? parseFloat(e.target.value) : undefined)
-                          }
-                          placeholder="1-5"
-                        />
+                        <div className="flex items-center gap-3">
+                          <Slider
+                            min={1}
+                            max={5}
+                            step={0.5}
+                            value={[field.value || 3]}
+                            onValueChange={(value) => field.onChange(value[0])}
+                            className="w-full"
+                          />
+                          <span className="w-8 text-right font-medium">{(field.value || 3).toFixed(1)}</span>
+                        </div>
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -131,21 +141,22 @@ export function SubmitReviewPage() {
 
                 <FormField
                   control={form.control}
-                  name="benefitsRating"
+                  name="salaryBenefits"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel className="text-sm">Benefits</FormLabel>
+                      <FormLabel className="text-sm">Pay &amp; Benefits</FormLabel>
                       <FormControl>
-                        <Input
-                          type="number"
-                          min={1}
-                          max={5}
-                          {...field}
-                          onChange={(e) =>
-                            field.onChange(e.target.value ? parseFloat(e.target.value) : undefined)
-                          }
-                          placeholder="1-5"
-                        />
+                        <div className="flex items-center gap-3">
+                          <Slider
+                            min={1}
+                            max={5}
+                            step={0.5}
+                            value={[field.value || 3]}
+                            onValueChange={(value) => field.onChange(value[0])}
+                            className="w-full"
+                          />
+                          <span className="w-8 text-right font-medium">{(field.value || 3).toFixed(1)}</span>
+                        </div>
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -154,21 +165,22 @@ export function SubmitReviewPage() {
 
                 <FormField
                   control={form.control}
-                  name="managementRating"
+                  name="management"
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel className="text-sm">Management</FormLabel>
                       <FormControl>
-                        <Input
-                          type="number"
-                          min={1}
-                          max={5}
-                          {...field}
-                          onChange={(e) =>
-                            field.onChange(e.target.value ? parseFloat(e.target.value) : undefined)
-                          }
-                          placeholder="1-5"
-                        />
+                        <div className="flex items-center gap-3">
+                          <Slider
+                            min={1}
+                            max={5}
+                            step={0.5}
+                            value={[field.value || 3]}
+                            onValueChange={(value) => field.onChange(value[0])}
+                            className="w-full"
+                          />
+                          <span className="w-8 text-right font-medium">{(field.value || 3).toFixed(1)}</span>
+                        </div>
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -177,27 +189,67 @@ export function SubmitReviewPage() {
 
                 <FormField
                   control={form.control}
-                  name="jobSecurityRating"
+                  name="careerGrowth"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel className="text-sm">Job Security</FormLabel>
+                      <FormLabel className="text-sm">Career Growth</FormLabel>
                       <FormControl>
-                        <Input
-                          type="number"
-                          min={1}
-                          max={5}
-                          {...field}
-                          onChange={(e) =>
-                            field.onChange(e.target.value ? parseFloat(e.target.value) : undefined)
-                          }
-                          placeholder="1-5"
-                        />
+                        <div className="flex items-center gap-3">
+                          <Slider
+                            min={1}
+                            max={5}
+                            step={0.5}
+                            value={[field.value || 3]}
+                            onValueChange={(value) => field.onChange(value[0])}
+                            className="w-full"
+                          />
+                          <span className="w-8 text-right font-medium">{(field.value || 3).toFixed(1)}</span>
+                        </div>
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="culture"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel className="text-sm">Culture</FormLabel>
+                      <FormControl>
+                        <div className="flex items-center gap-3">
+                          <Slider
+                            min={1}
+                            max={5}
+                            step={0.5}
+                            value={[field.value || 3]}
+                            onValueChange={(value) => field.onChange(value[0])}
+                            className="w-full"
+                          />
+                          <span className="w-8 text-right font-medium">{(field.value || 3).toFixed(1)}</span>
+                        </div>
                       </FormControl>
                       <FormMessage />
                     </FormItem>
                   )}
                 />
               </div>
+
+              {/* Headline — required by the API */}
+              <FormField
+                control={form.control}
+                name="reviewTitle"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Review headline *</FormLabel>
+                    <FormControl>
+                      <Input placeholder="Sum up your experience in one line" {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
 
               {/* Pros & Cons */}
               <div className="grid grid-cols-2 gap-4">
@@ -206,7 +258,7 @@ export function SubmitReviewPage() {
                   name="pros"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Pros</FormLabel>
+                      <FormLabel>Pros * <span className="font-normal text-muted-foreground">(at least 10 characters)</span></FormLabel>
                       <FormControl>
                         <Textarea placeholder="What did you like?" {...field} />
                       </FormControl>
@@ -220,7 +272,7 @@ export function SubmitReviewPage() {
                   name="cons"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Cons</FormLabel>
+                      <FormLabel>Cons * <span className="font-normal text-muted-foreground">(at least 10 characters)</span></FormLabel>
                       <FormControl>
                         <Textarea placeholder="What could improve?" {...field} />
                       </FormControl>
@@ -282,7 +334,7 @@ export function SubmitReviewPage() {
               {/* Anonymous Toggle */}
               <FormField
                 control={form.control}
-                name="anonymous"
+                name="isAnonymous"
                 render={({ field }) => (
                   <FormItem className="flex items-center gap-2">
                     <FormControl>

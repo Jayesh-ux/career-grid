@@ -4,7 +4,7 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { SkillResponse, JobseekerSkillResponse, AddSkillRequest } from '@/api/types/openapi';
-import { SkillsApi } from '@/lib/api';
+import { SkillsApi } from '@/lib/services/profileService';
 
 /**
  * Hook: Get all available skills (master catalog).

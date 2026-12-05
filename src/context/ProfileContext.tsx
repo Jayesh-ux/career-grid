@@ -1,5 +1,7 @@
 import React, { createContext, useContext, ReactNode, useEffect, useCallback, useMemo } from 'react';
 import { useProfileApi } from '@/hooks/useProfileApi';
+import { getToken } from '@/lib/auth';
+import { useAuth } from '@/context/AuthContext';
 import {
   JobseekerProfileResponse,
   EmployerProfileResponse,
@@ -78,9 +80,21 @@ export const ProfileProvider: React.FC<{ children: ReactNode; autoLoad?: boolean
   const [skills, setSkills] = React.useState<JobseekerSkillResponse[]>([]);
   const [completionPercentage, setCompletionPercentage] = React.useState(0);
 
+  // Reset whenever the signed-in user changes so one user's profile never leaks into
+  // the next session on the same browser.
+  const { token } = useAuth();
+  useEffect(() => {
+    setJobseekerProfile(null);
+    setEmployerProfile(null);
+    setWorkExperience([]);
+    setEducation([]);
+    setSkills([]);
+    setCompletionPercentage(0);
+  }, [token]);
+
   const loadAllData = useCallback(async () => {
     try {
-      const token = localStorage.getItem('token');
+      const token = getToken();
       if (!token) return;
 
       // Try to load jobseeker profile first
@@ -97,10 +111,16 @@ export const ProfileProvider: React.FC<{ children: ReactNode; autoLoad?: boolean
         setWorkExperience(exp);
         setEducation(edu);
         setSkills(sk);
-        setCompletionPercentage(completion.completionPercentage);
+        setCompletionPercentage(completion.percentage);
       } catch (err: any) {
         // If 404, try employer profile
         if (err.response?.status === 404) {
+          // Don't keep showing a previous session's (or deleted) profile.
+          setJobseekerProfile(null);
+          setWorkExperience([]);
+          setEducation([]);
+          setSkills([]);
+          setCompletionPercentage(0);
           try {
             const empProfile = await profileApi.getMyEmployerProfile();
             setEmployerProfile(empProfile);
@@ -117,7 +137,7 @@ export const ProfileProvider: React.FC<{ children: ReactNode; autoLoad?: boolean
   // Auto-load profile on mount if enabled
   useEffect(() => {
     if (autoLoad) {
-      const token = localStorage.getItem('token');
+      const token = getToken();
       if (token) {
         loadAllData();
       }
@@ -138,7 +158,7 @@ export const ProfileProvider: React.FC<{ children: ReactNode; autoLoad?: boolean
       const profile = await profileApi.updateMyJobseekerProfile(data);
       setJobseekerProfile(profile);
       const completion = await profileApi.getJobseekerCompletion();
-      setCompletionPercentage(completion.completionPercentage);
+      setCompletionPercentage(completion.percentage);
     },
     [profileApi]
   );
@@ -157,7 +177,7 @@ export const ProfileProvider: React.FC<{ children: ReactNode; autoLoad?: boolean
       const exp = await profileApi.getMyWorkExperience();
       setWorkExperience(exp);
       const completion = await profileApi.getJobseekerCompletion();
-      setCompletionPercentage(completion.completionPercentage);
+      setCompletionPercentage(completion.percentage);
     },
     [profileApi]
   );
@@ -185,7 +205,7 @@ export const ProfileProvider: React.FC<{ children: ReactNode; autoLoad?: boolean
       const edu = await profileApi.getMyEducation();
       setEducation(edu);
       const completion = await profileApi.getJobseekerCompletion();
-      setCompletionPercentage(completion.completionPercentage);
+      setCompletionPercentage(completion.percentage);
     },
     [profileApi]
   );
@@ -213,7 +233,7 @@ export const ProfileProvider: React.FC<{ children: ReactNode; autoLoad?: boolean
       const sk = await profileApi.getMySkills();
       setSkills(sk);
       const completion = await profileApi.getJobseekerCompletion();
-      setCompletionPercentage(completion.completionPercentage);
+      setCompletionPercentage(completion.percentage);
     },
     [profileApi]
   );

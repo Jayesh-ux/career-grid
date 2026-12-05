@@ -1,20 +1,27 @@
 import { userApi } from '../apiClient';
 
+/**
+ * User service client — authentication and account management.
+ *
+ * OTPs are delivered by email and keyed by email address. `register` and `login`
+ * both return an {@link AuthInitResponse}: when `otpRequired` is false the OTP
+ * step was skipped server-side (dev mode) and `auth` already holds the JWT.
+ */
+
 // ============================================
-// TYPES & INTERFACES
+// TYPES
 // ============================================
+
+export type UserType = 'JOBSEEKER' | 'EMPLOYER' | 'COMPANY_ADMIN' | 'SUPER_ADMIN';
+
+export type OtpPurpose = 'registration' | 'login' | 'password_reset';
 
 export interface RegisterRequest {
   email: string;
   password: string;
   phone: string;
-  userType: 'JOBSEEKER' | 'EMPLOYER' | 'COMPANYADMIN' | 'SUPERADMIN';
+  userType: UserType;
   name: string;
-}
-
-export interface VerifyRegistrationOtpRequest {
-  phone: string;
-  otp: string;
 }
 
 export interface LoginRequest {
@@ -22,17 +29,18 @@ export interface LoginRequest {
   password: string;
 }
 
-export interface VerifyLoginOtpRequest {
-  phone: string;
+/** Used for both registration and login OTP verification. */
+export interface OtpRequest {
+  email: string;
   otp: string;
 }
 
 export interface ForgotPasswordRequest {
-  phone: string;
+  email: string;
 }
 
 export interface VerifyResetOtpRequest {
-  phone: string;
+  email: string;
   otp: string;
 }
 
@@ -42,8 +50,8 @@ export interface ResetPasswordRequest {
 }
 
 export interface ResendOtpRequest {
-  phone: string;
-  purpose: 'registration' | 'login' | 'passwordreset';
+  email: string;
+  purpose: OtpPurpose;
 }
 
 export interface ChangePasswordRequest {
@@ -59,7 +67,11 @@ export interface UpdateUserRequest {
 
 export interface DeactivateAccountRequest {
   password: string;
-  reason: string;
+  reason?: string;
+}
+
+export interface VerifyUpdatedEmailRequest {
+  otp: string;
 }
 
 export interface AuthResponse {
@@ -68,6 +80,30 @@ export interface AuthResponse {
   name: string;
   email: string;
   userType: string;
+}
+
+/** Response shape of POST /auth/register and POST /auth/login. */
+export interface AuthInitResponse {
+  otpRequired: boolean;
+  message: string;
+  /** Present only when otpRequired is false. */
+  auth?: AuthResponse;
+}
+
+export interface ForgotPasswordResponse {
+  otpRequired: boolean;
+  message: string;
+  /** Present only when otpRequired is false. */
+  resetToken?: string;
+}
+
+export interface ResetTokenResponse {
+  resetToken: string;
+  message: string;
+}
+
+export interface MessageResponse {
+  message: string;
 }
 
 export interface UserResponse {
@@ -93,204 +129,128 @@ export interface LoginHistoryResponse {
 }
 
 // ============================================
-// AUTHENTICATION ENDPOINTS (Public)
+// AUTHENTICATION (public)
 // ============================================
 
-/**
- * Step 1: Register new user
- * Backend sends OTP to phone number
- */
-export const registerUser = async (data: RegisterRequest): Promise<string> => {
-  const response = await userApi.post<string>('/api/v1/auth/register', data);
-  return response.data; // "OTP sent to phone. Please verify to complete registration."
-};
-
-/**
- * Step 2: Verify registration OTP
- * Returns JWT token on success
- */
-export const verifyRegistrationOtp = async (
-  data: VerifyRegistrationOtpRequest
-): Promise<AuthResponse> => {
-  const response = await userApi.post<AuthResponse>(
-    '/api/v1/auth/verify-registration-otp',
-    data
-  );
+/** Step 1: create the account. Emails an OTP unless the server skips it. */
+export const registerUser = async (data: RegisterRequest): Promise<AuthInitResponse> => {
+  const response = await userApi.post<AuthInitResponse>('/api/v1/auth/register', data);
   return response.data;
 };
 
-/**
- * Step 1: Login with email/password
- * Backend sends OTP to registered phone (2FA)
- */
-export const loginUser = async (data: LoginRequest): Promise<string> => {
-  const response = await userApi.post<string>('/api/v1/auth/login', data);
-  return response.data; // "OTP sent to phone. Please verify to complete login."
-};
-
-/**
- * Step 2: Verify login OTP
- * Returns JWT token on success
- */
-export const verifyLoginOtp = async (
-  data: VerifyLoginOtpRequest
-): Promise<AuthResponse> => {
-  const response = await userApi.post<AuthResponse>(
-    '/api/v1/auth/verify-login-otp',
-    data
-  );
+/** Step 2: confirm the emailed registration code. */
+export const verifyRegistrationOtp = async (data: OtpRequest): Promise<AuthResponse> => {
+  const response = await userApi.post<AuthResponse>('/api/v1/auth/verify-registration-otp', data);
   return response.data;
 };
 
-/**
- * Forgot password - Request OTP
- */
+/** Step 1: check credentials. Emails an OTP unless the server skips it. */
+export const loginUser = async (data: LoginRequest): Promise<AuthInitResponse> => {
+  const response = await userApi.post<AuthInitResponse>('/api/v1/auth/login', data);
+  return response.data;
+};
+
+/** Step 2: confirm the emailed login code. */
+export const verifyLoginOtp = async (data: OtpRequest): Promise<AuthResponse> => {
+  const response = await userApi.post<AuthResponse>('/api/v1/auth/verify-login-otp', data);
+  return response.data;
+};
+
 export const forgotPassword = async (
   data: ForgotPasswordRequest
-): Promise<string> => {
-  const response = await userApi.post<string>('/api/v1/auth/forgot-password', data);
-  return response.data; // "OTP sent to your phone. Please verify to reset password."
+): Promise<ForgotPasswordResponse> => {
+  const response = await userApi.post<ForgotPasswordResponse>('/api/v1/auth/forgot-password', data);
+  return response.data;
 };
 
-/**
- * Verify reset OTP - Get reset token
- */
 export const verifyResetOtp = async (
   data: VerifyResetOtpRequest
-): Promise<string> => {
-  const response = await userApi.post<string>(
-    '/api/v1/auth/verify-reset-otp',
-    data
-  );
-  return response.data; // "OTP verified. Use the reset token to set new password: {RESETTOKEN}"
+): Promise<ResetTokenResponse> => {
+  const response = await userApi.post<ResetTokenResponse>('/api/v1/auth/verify-reset-otp', data);
+  return response.data;
 };
 
-/**
- * Reset password with reset token
- */
-export const resetPassword = async (data: ResetPasswordRequest): Promise<string> => {
-  const response = await userApi.post<string>('/api/v1/auth/reset-password', data);
-  return response.data; // "Password reset successful. You can now login with your new password."
+export const resetPassword = async (data: ResetPasswordRequest): Promise<MessageResponse> => {
+  const response = await userApi.post<MessageResponse>('/api/v1/auth/reset-password', data);
+  return response.data;
 };
 
-/**
- * Resend OTP with rate limiting
- */
-export const resendOtp = async (data: ResendOtpRequest): Promise<string> => {
-  const response = await userApi.post<string>('/api/v1/auth/resend-otp', data);
-  return response.data; // "New OTP sent to your phone for {purpose}"
+export const resendOtp = async (data: ResendOtpRequest): Promise<MessageResponse> => {
+  const response = await userApi.post<MessageResponse>('/api/v1/auth/resend-otp', data);
+  return response.data;
 };
 
 // ============================================
-// USER ACCOUNT MANAGEMENT (Protected - Requires JWT)
+// ACCOUNT (authenticated)
 // ============================================
 
-/**
- * Get current authenticated user
- */
 export const getCurrentUser = async (): Promise<UserResponse> => {
   const response = await userApi.get<UserResponse>('/api/v1/users/me');
   return response.data;
 };
 
-/**
- * Update current user (name, email, phone)
- * Note: Changing email/phone requires re-verification
- */
-export const updateCurrentUser = async (
-  data: UpdateUserRequest
-): Promise<UserResponse> => {
+export const updateCurrentUser = async (data: UpdateUserRequest): Promise<UserResponse> => {
   const response = await userApi.put<UserResponse>('/api/v1/users/me', data);
   return response.data;
 };
 
-/**
- * Change password
- */
-export const changePassword = async (
-  data: ChangePasswordRequest
-): Promise<string> => {
-  const response = await userApi.post<string>(
-    '/api/v1/users/change-password',
-    data
-  );
-  return response.data; // "Password changed successfully"
+export const changePassword = async (data: ChangePasswordRequest): Promise<MessageResponse> => {
+  const response = await userApi.post<MessageResponse>('/api/v1/users/change-password', data);
+  return response.data;
 };
 
-/**
- * Get login history with pagination
- */
-export const getLoginHistory = async (
-  limit: number = 10
-): Promise<LoginHistoryResponse[]> => {
+export const getLoginHistory = async (limit = 10): Promise<LoginHistoryResponse[]> => {
   const response = await userApi.get<LoginHistoryResponse[]>(
     `/api/v1/users/login-history?limit=${limit}`
   );
   return response.data;
 };
 
-/**
- * Deactivate account (soft delete)
- */
 export const deactivateAccount = async (
   data: DeactivateAccountRequest
-): Promise<string> => {
-  const response = await userApi.delete<string>('/api/v1/users/me', { data });
-  return response.data; // "Account deactivated successfully. You can reactivate by contacting support."
+): Promise<MessageResponse> => {
+  const response = await userApi.delete<MessageResponse>('/api/v1/users/me', { data });
+  return response.data;
 };
 
-/**
- * Request phone verification after updating phone
- */
-export const requestPhoneVerification = async (): Promise<string> => {
-  const response = await userApi.post<string>(
-    '/api/v1/users/request-phone-verification'
-  );
-  return response.data; // "OTP sent to your phone number"
+/** Sends a verification OTP to the account's current email address. */
+export const requestEmailVerification = async (): Promise<MessageResponse> => {
+  const response = await userApi.post<MessageResponse>('/api/v1/users/request-email-verification');
+  return response.data;
 };
 
+export const verifyUpdatedEmail = async (
+  data: VerifyUpdatedEmailRequest
+): Promise<UserResponse> => {
+  const response = await userApi.post<UserResponse>('/api/v1/users/verify-updated-email', data);
+  return response.data;
+};
+
+
 /**
- * Verify updated phone with OTP
+ * Verify (or un-verify) an employer profile. Company administrators only —
+ * ownership is checked against Company.adminUserId by the profile service.
  */
-export const verifyUpdatedPhone = async (otp: string): Promise<UserResponse> => {
-  const response = await userApi.post<UserResponse>(
-    '/api/v1/users/verify-updated-phone',
-    { otp }
+export const verifyEmployer = async (
+  employerId: number,
+  verified = true
+): Promise<Record<string, unknown>> => {
+  const response = await userApi.put<Record<string, unknown>>(
+    `/api/v1/users/employers/${employerId}/verify?verified=${verified}`
   );
   return response.data;
 };
 
 // ============================================
-// NEWSLETTER (Public)
+// HEALTH
 // ============================================
 
-export interface NewsletterSubscribeRequest {
-  email: string;
-}
-
-/**
- * Subscribe to newsletter
- */
-export const subscribeNewsletter = async (
-  data: NewsletterSubscribeRequest
-): Promise<string> => {
-  const response = await userApi.post<string>(
-    '/api/v1/newsletter/subscribe',
-    data
-  );
-  return response.data; // "Thanks for subscribing!"
-};
-
-// ============================================
-// HEALTH CHECK (Public)
-// ============================================
-
-export const checkHealth = async () => {
-  const response = await userApi.get('/api/v1/health');
+export const checkHealth = async (): Promise<Record<string, unknown>> => {
+  const response = await userApi.get<Record<string, unknown>>('/api/v1/health');
   return response.data;
 };
 
-export const checkReadiness = async () => {
-  const response = await userApi.get('/api/v1/health/ready');
+export const checkReadiness = async (): Promise<Record<string, unknown>> => {
+  const response = await userApi.get<Record<string, unknown>>('/api/v1/health/ready');
   return response.data;
 };

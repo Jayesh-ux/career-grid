@@ -23,7 +23,6 @@ import {
   searchSkills,
   addSkillToProfile,
   getMySkills,
-  updateSkill,
   deleteSkill,
 
   // Education
@@ -119,8 +118,6 @@ export const useProfileApi = () => {
     addSkillToProfile: (data: CreateSkillRequest) =>
       handleApiCall(() => addSkillToProfile(data)),
     getMySkills: () => handleApiCall(() => getMySkills()),
-    updateSkill: (id: number, data: Partial<CreateSkillRequest>) =>
-      handleApiCall(() => updateSkill(id, data)),
     deleteSkill: (id: number) => handleApiCall(() => deleteSkill(id)),
 
     // Education

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -11,31 +11,49 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { showToast } from '@/components/Toast';
 import { forgotPassword, verifyResetOtp, resetPassword } from '@/lib/services/userService';
-import { Phone, KeyRound, Lock, Loader2, CheckCircle, ArrowLeft } from 'lucide-react';
+import { Mail, KeyRound, Lock, Loader2, CheckCircle, ArrowLeft } from 'lucide-react';
 
 interface ForgotPasswordModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
+  /** Pre-fills the email, e.g. whatever was typed into the sign-in form. */
+  initialEmail?: string;
 }
 
-type Step = 'phone' | 'otp' | 'newPassword' | 'success';
+type Step = 'email' | 'otp' | 'newPassword' | 'success';
 
-export function ForgotPasswordModal({ isOpen, onClose, onSuccess }: ForgotPasswordModalProps) {
-  const [step, setStep] = useState<Step>('phone');
+export function ForgotPasswordModal({ isOpen, onClose, onSuccess, initialEmail = '' }: ForgotPasswordModalProps) {
+  const [step, setStep] = useState<Step>('email');
   const [isLoading, setIsLoading] = useState(false);
 
   // Form data
-  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('');
   const [resetToken, setResetToken] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [cooldown, setCooldown] = useState(0);
+  const successTimer = useRef<ReturnType<typeof setTimeout>>();
+
+  useEffect(() => {
+    if (isOpen) setEmail((current) => current || initialEmail);
+  }, [isOpen, initialEmail]);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
+
+  // Don't fire the success callback after the user has already closed the dialog.
+  useEffect(() => () => clearTimeout(successTimer.current), []);
 
   // Reset state when modal closes
   const handleClose = () => {
-    setStep('phone');
-    setPhone('');
+    clearTimeout(successTimer.current);
+    setStep('email');
+    setEmail('');
     setOtp('');
     setResetToken('');
     setNewPassword('');
@@ -47,17 +65,27 @@ export function ForgotPasswordModal({ isOpen, onClose, onSuccess }: ForgotPasswo
   const handleRequestOtp = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    const phoneRegex = /^[6-9]\d{9}$/;
-    if (!phoneRegex.test(phone)) {
-      showToast.error('Please enter a valid 10-digit Indian mobile number');
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      showToast.error('Please enter a valid email address');
       return;
     }
 
     setIsLoading(true);
     try {
-      await forgotPassword({ phone });
-      showToast.success('OTP sent to your phone');
+      const response = await forgotPassword({ email });
+
+      // In dev mode the server skips the OTP and hands back the reset token.
+      if (!response.otpRequired && response.resetToken) {
+        setResetToken(response.resetToken);
+        showToast.success(response.message);
+        setStep('newPassword');
+        return;
+      }
+
+      showToast.success(response.message || `OTP sent to ${email}`);
       setStep('otp');
+      setCooldown(60);
     } catch (error: any) {
       showToast.error(error.response?.data?.message || 'Failed to send OTP');
     } finally {
@@ -76,17 +104,9 @@ export function ForgotPasswordModal({ isOpen, onClose, onSuccess }: ForgotPasswo
 
     setIsLoading(true);
     try {
-      const response = await verifyResetOtp({ phone, otp });
-      // Extract reset token from response message
-      // Expected format: "OTP verified. Use the reset token to set new password: {RESETTOKEN}"
-      const tokenMatch = response.match(/:\s*(\S+)$/);
-      if (tokenMatch) {
-        setResetToken(tokenMatch[1]);
-      } else {
-        // If response format is different, try using full response
-        setResetToken(response);
-      }
-      showToast.success('OTP verified successfully');
+      const response = await verifyResetOtp({ email, otp });
+      setResetToken(response.resetToken);
+      showToast.success(response.message || 'OTP verified successfully');
       setStep('newPassword');
     } catch (error: any) {
       showToast.error(error.response?.data?.message || 'Invalid or expired OTP');
@@ -113,10 +133,10 @@ export function ForgotPasswordModal({ isOpen, onClose, onSuccess }: ForgotPasswo
     try {
       await resetPassword({ resetToken, newPassword });
       setStep('success');
-      setTimeout(() => {
+      successTimer.current = setTimeout(() => {
         onSuccess();
         handleClose();
-      }, 2000);
+      }, 1500);
     } catch (error: any) {
       showToast.error(error.response?.data?.message || 'Failed to reset password');
     } finally {
@@ -124,20 +144,35 @@ export function ForgotPasswordModal({ isOpen, onClose, onSuccess }: ForgotPasswo
     }
   };
 
+  const handleResend = async () => {
+    if (cooldown > 0 || isLoading) return;
+    setIsLoading(true);
+    try {
+      const response = await forgotPassword({ email });
+      showToast.success(response.message || `New code sent to ${email}`);
+      setOtp('');
+      setCooldown(60);
+    } catch (error: any) {
+      showToast.error(error.response?.data?.message || 'Could not send a new code');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const renderStepIndicator = () => (
     <div className="flex items-center justify-center gap-2 mb-6">
-      {['phone', 'otp', 'newPassword'].map((s, index) => (
+      {['email', 'otp', 'newPassword'].map((s, index) => (
         <div key={s} className="flex items-center">
           <div
             className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium transition-colors ${
               step === s
                 ? 'bg-primary text-primary-foreground'
-                : ['phone', 'otp', 'newPassword'].indexOf(step) > index
-                ? 'bg-green-500 text-white'
+                : ['email', 'otp', 'newPassword'].indexOf(step) > index
+                ? 'bg-success text-success-foreground'
                 : 'bg-muted text-muted-foreground'
             }`}
           >
-            {['phone', 'otp', 'newPassword'].indexOf(step) > index ? (
+            {['email', 'otp', 'newPassword'].indexOf(step) > index ? (
               <CheckCircle className="h-4 w-4" />
             ) : (
               index + 1
@@ -146,8 +181,8 @@ export function ForgotPasswordModal({ isOpen, onClose, onSuccess }: ForgotPasswo
           {index < 2 && (
             <div
               className={`w-8 h-0.5 ${
-                ['phone', 'otp', 'newPassword'].indexOf(step) > index
-                  ? 'bg-green-500'
+                ['email', 'otp', 'newPassword'].indexOf(step) > index
+                  ? 'bg-success'
                   : 'bg-muted'
               }`}
             />
@@ -162,14 +197,14 @@ export function ForgotPasswordModal({ isOpen, onClose, onSuccess }: ForgotPasswo
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>
-            {step === 'phone' && 'Reset Password'}
+            {step === 'email' && 'Reset Password'}
             {step === 'otp' && 'Verify OTP'}
             {step === 'newPassword' && 'Set New Password'}
             {step === 'success' && 'Password Reset!'}
           </DialogTitle>
           <DialogDescription>
-            {step === 'phone' && 'Enter your registered phone number to receive an OTP'}
-            {step === 'otp' && `Enter the 6-digit OTP sent to +91 ${phone}`}
+            {step === 'email' && "Enter your registered email address and we'll email you a verification code"}
+            {step === 'otp' && `Enter the 6-digit code we emailed to ${email}. Check your spam folder if you can't find it.`}
             {step === 'newPassword' && 'Create a new secure password for your account'}
             {step === 'success' && 'Your password has been reset successfully'}
           </DialogDescription>
@@ -177,21 +212,20 @@ export function ForgotPasswordModal({ isOpen, onClose, onSuccess }: ForgotPasswo
 
         {step !== 'success' && renderStepIndicator()}
 
-        {/* Step 1: Phone Input */}
-        {step === 'phone' && (
+        {/* Step 1: Email Input */}
+        {step === 'email' && (
           <form onSubmit={handleRequestOtp} className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="reset-phone">Phone Number</Label>
+              <Label htmlFor="reset-email">Email Address</Label>
               <div className="relative">
-                <Phone className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+                <Mail className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
                 <Input
-                  id="reset-phone"
-                  type="tel"
-                  placeholder="9876543210"
+                  id="reset-email"
+                  type="email"
+                  placeholder="you@example.com"
                   className="pl-10"
-                  maxLength={10}
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
                   disabled={isLoading}
                 />
               </div>
@@ -228,14 +262,22 @@ export function ForgotPasswordModal({ isOpen, onClose, onSuccess }: ForgotPasswo
                 />
               </div>
               <p className="text-xs text-muted-foreground text-center">
-                OTP expires in 5 minutes
+                The code expires in 5 minutes.{' '}
+                <button
+                  type="button"
+                  className="underline disabled:no-underline disabled:opacity-60"
+                  onClick={handleResend}
+                  disabled={cooldown > 0 || isLoading}
+                >
+                  {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend code'}
+                </button>
               </p>
             </div>
             <div className="flex gap-2">
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setStep('phone')}
+                onClick={() => setStep('email')}
                 disabled={isLoading}
               >
                 <ArrowLeft className="h-4 w-4 mr-1" />
@@ -305,11 +347,11 @@ export function ForgotPasswordModal({ isOpen, onClose, onSuccess }: ForgotPasswo
         {/* Success State */}
         {step === 'success' && (
           <div className="flex flex-col items-center py-6">
-            <div className="w-16 h-16 rounded-full bg-green-100 flex items-center justify-center mb-4">
-              <CheckCircle className="h-8 w-8 text-green-600" />
+            <div className="w-16 h-16 rounded-full bg-success/15 flex items-center justify-center mb-4">
+              <CheckCircle className="h-8 w-8 text-success" />
             </div>
             <p className="text-center text-muted-foreground">
-              Redirecting to login...
+              You can now sign in with your new password.
             </p>
           </div>
         )}

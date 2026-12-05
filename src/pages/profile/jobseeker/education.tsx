@@ -3,8 +3,8 @@
  * Add, edit, delete education records
  */
 
-import React, { useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import React, { useRef, useState } from 'react';
+import { Navigate, Link, useNavigate } from 'react-router-dom';
 import {
   useMyEducation,
   useAddEducation,
@@ -16,24 +16,56 @@ import { useAuth } from '@/context/AuthContext';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Trash2, Edit, Plus } from 'lucide-react';
+import { Trash2, Edit, Plus, ArrowLeft } from 'lucide-react';
 import { type AddEducationRequest, type UpdateEducationRequest } from '@/api/types/openapi';
 import { showToast } from '@/components/Toast';
+import { getApiErrorMessage } from '@/lib/apiClient';
+import { formatMonthYear, formatScore } from '@/lib/labels';
+import { compact, toNumber } from '@/lib/formUtils';
+
+interface FormState {
+  degree: string;
+  fieldOfStudy: string;
+  institutionName: string;
+  university: string;
+  startDate: string;
+  endDate: string;
+  score: string;
+  description: string;
+  isCurrent: boolean;
+}
+
+const EMPTY: FormState = {
+  degree: '',
+  fieldOfStudy: '',
+  institutionName: '',
+  university: '',
+  startDate: '',
+  endDate: '',
+  score: '',
+  description: '',
+  isCurrent: false,
+};
+
+const today = () => new Date().toISOString().slice(0, 10);
 
 export function EducationPage() {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const { data: profile, isLoading: profileLoading } = useMyJobseekerProfile();
   const { data: educations = [], isLoading: educationsLoading } = useMyEducation();
   const addEducation = useAddEducation();
@@ -43,17 +75,8 @@ export function EducationPage() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [deleteId, setDeleteId] = useState<number | null>(null);
-  const [form, setForm] = useState<AddEducationRequest>({
-    degree: '',
-    fieldOfStudy: '',
-    institutionName: '',
-    university: '',
-    startDate: '',
-    endDate: '',
-    percentageOrCgpa: undefined,
-    description: '',
-    isCurrent: false,
-  });
+  const [form, setForm] = useState<FormState>(EMPTY);
+  const formRef = useRef<HTMLDivElement>(null);
 
   if (!user) {
     return <Navigate to="/" replace />;
@@ -70,10 +93,10 @@ export function EducationPage() {
   if (!profile) {
     return (
       <div className="container mx-auto px-4 py-8">
-        <Card className="border-yellow-200 bg-yellow-50">
+        <Card>
           <CardContent className="pt-6">
-            <p className="text-yellow-800">Please create a jobseeker profile first.</p>
-            <Button className="mt-4" onClick={() => window.location.href = '/profile/jobseeker/me'}>
+            <p>Please create a jobseeker profile first.</p>
+            <Button className="mt-4" onClick={() => navigate('/profile/jobseeker/me')}>
               Go to Profile
             </Button>
           </CardContent>
@@ -82,27 +105,63 @@ export function EducationPage() {
     );
   }
 
+  const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((prev) => ({ ...prev, [key]: value }));
+
+  const openForm = () => {
+    setShowForm(true);
+    requestAnimationFrame(() => formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
+
+  const resetForm = () => {
+    setForm(EMPTY);
+    setEditingId(null);
+  };
+
   const handleSubmit = async () => {
-    if (!form.degree || !form.institutionName || !form.startDate) {
-      showToast.error('Please fill in required fields');
+    const missing = [
+      !form.degree.trim() && 'degree',
+      !form.institutionName.trim() && 'institution',
+      !form.startDate && 'start date',
+      !form.isCurrent && !form.endDate && 'end date (or tick "Currently studying")',
+    ].filter(Boolean);
+    if (missing.length) {
+      showToast.error(`Please add the ${missing.join(', ')}.`);
+      return;
+    }
+    if (!form.isCurrent && form.endDate < form.startDate) {
+      showToast.error('The end date must be after the start date.');
+      return;
+    }
+    const score = toNumber(form.score);
+    if (score != null && (score < 0 || score > 100)) {
+      showToast.error('Enter a CGPA (up to 10) or a percentage (up to 100).');
       return;
     }
 
+    const payload = compact({
+      degree: form.degree.trim(),
+      fieldOfStudy: form.fieldOfStudy.trim(),
+      institutionName: form.institutionName.trim(),
+      university: form.university.trim(),
+      startDate: form.startDate,
+      endDate: form.isCurrent ? undefined : form.endDate,
+      percentageOrCgpa: score,
+      description: form.description.trim(),
+      isCurrent: form.isCurrent,
+    }) as AddEducationRequest;
+
     try {
       if (editingId) {
-        await updateEducation.mutateAsync({
-          educationId: editingId,
-          data: form as UpdateEducationRequest,
-        });
-        showToast.success('Education updated successfully');
+        await updateEducation.mutateAsync({ educationId: editingId, data: payload as UpdateEducationRequest });
+        showToast.success('Education updated');
       } else {
-        await addEducation.mutateAsync(form);
-        showToast.success('Education added successfully');
+        await addEducation.mutateAsync(payload);
+        showToast.success('Education added');
       }
       resetForm();
       setShowForm(false);
     } catch (error) {
-      showToast.error('Failed to save education');
+      showToast.error(getApiErrorMessage(error, 'Could not save this education'));
     }
   };
 
@@ -110,179 +169,142 @@ export function EducationPage() {
     if (!deleteId) return;
     try {
       await deleteEducation.mutateAsync(deleteId);
-      showToast.success('Education deleted successfully');
+      showToast.success('Education deleted');
       setDeleteId(null);
     } catch (error) {
-      showToast.error('Failed to delete education');
+      showToast.error(getApiErrorMessage(error, 'Could not delete this education'));
     }
-  };
-
-  const resetForm = () => {
-    setForm({
-      degree: '',
-      fieldOfStudy: '',
-      institutionName: '',
-      university: '',
-      startDate: '',
-      endDate: '',
-      percentageOrCgpa: undefined,
-      description: '',
-      isCurrent: false,
-    });
-    setEditingId(null);
   };
 
   const handleEdit = (education: any) => {
     setForm({
-      degree: education.degree,
-      fieldOfStudy: education.fieldOfStudy || '',
-      institutionName: education.institutionName,
-      university: education.university || '',
-      startDate: education.startDate,
-      endDate: education.endDate || '',
-      percentageOrCgpa: education.percentageOrCgpa,
-      description: education.description || '',
-      isCurrent: education.isCurrent,
+      degree: education.degree ?? '',
+      fieldOfStudy: education.fieldOfStudy ?? '',
+      institutionName: education.institutionName ?? '',
+      university: education.university ?? '',
+      startDate: education.startDate ?? '',
+      endDate: education.endDate ?? '',
+      score: education.percentageOrCgpa != null ? String(education.percentageOrCgpa) : '',
+      description: education.description ?? '',
+      isCurrent: !!education.isCurrent,
     });
     setEditingId(education.educationId);
-    setShowForm(true);
+    openForm();
   };
+
+  const saving = addEducation.isPending || updateEducation.isPending;
 
   return (
     <div className="container mx-auto px-4 py-8 space-y-6">
-      {/* Header */}
       <div className="space-y-2">
-        <h1 className="text-3xl font-bold">Education</h1>
-        <p className="text-gray-600">Manage your educational qualifications</p>
+        <Link to="/profile/jobseeker/me" className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground">
+          <ArrowLeft className="mr-1 h-4 w-4" />
+          Back to profile
+        </Link>
+        <h1 className="text-4xl sm:text-[2.75rem] leading-[1.1]">Education</h1>
+        <p className="text-muted-foreground">Manage your educational qualifications</p>
       </div>
 
-      {/* Add Button */}
       {!showForm && (
-        <Button onClick={() => setShowForm(true)} size="lg">
+        <Button onClick={() => { resetForm(); openForm(); }} size="lg">
           <Plus className="mr-2 h-4 w-4" />
           Add Education
         </Button>
       )}
 
-      {/* Form */}
       {showForm && (
-        <Card>
-          <CardHeader>
-            <CardTitle>{editingId ? 'Edit Education' : 'Add Education'}</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium mb-1">Degree *</label>
-                <Input
-                  value={form.degree}
-                  onChange={(e) => setForm({ ...form, degree: e.target.value })}
-                  placeholder="e.g., Bachelor of Science"
-                />
+        <div ref={formRef}>
+          <Card>
+            <CardHeader>
+              <CardTitle>{editingId ? 'Edit Education' : 'Add Education'}</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="edu-degree">Degree *</Label>
+                  <Input id="edu-degree" value={form.degree} onChange={(e) => set('degree', e.target.value)} placeholder="e.g., Bachelor of Science" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="edu-field">Field of study</Label>
+                  <Input id="edu-field" value={form.fieldOfStudy} onChange={(e) => set('fieldOfStudy', e.target.value)} placeholder="e.g., Computer Science" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="edu-institution">Institution *</Label>
+                  <Input id="edu-institution" value={form.institutionName} onChange={(e) => set('institutionName', e.target.value)} placeholder="e.g., College Name" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="edu-university">University</Label>
+                  <Input id="edu-university" value={form.university} onChange={(e) => set('university', e.target.value)} placeholder="e.g., University Name" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="edu-start">Start date *</Label>
+                  <Input id="edu-start" type="date" max={today()} value={form.startDate} onChange={(e) => set('startDate', e.target.value)} />
+                </div>
+                {!form.isCurrent && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edu-end">End date *</Label>
+                    <Input
+                      id="edu-end"
+                      type="date"
+                      min={form.startDate || undefined}
+                      max={today()}
+                      value={form.endDate}
+                      onChange={(e) => set('endDate', e.target.value)}
+                    />
+                  </div>
+                )}
+                <div className="space-y-1.5">
+                  <Label htmlFor="edu-score">CGPA or percentage</Label>
+                  <Input
+                    id="edu-score"
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    max={100}
+                    value={form.score}
+                    onChange={(e) => set('score', e.target.value)}
+                    placeholder="e.g., 8.5 or 85"
+                  />
+                  <p className="text-xs text-muted-foreground">Up to 10 is read as CGPA, above 10 as a percentage.</p>
+                </div>
+                <div className="flex items-center gap-2 md:pt-7">
+                  <Checkbox
+                    id="isCurrent"
+                    checked={form.isCurrent}
+                    onCheckedChange={(checked) => setForm((prev) => ({ ...prev, isCurrent: !!checked, endDate: '' }))}
+                  />
+                  <Label htmlFor="isCurrent" className="cursor-pointer">Currently studying</Label>
+                </div>
               </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">Field of Study</label>
-                <Input
-                  value={form.fieldOfStudy || ''}
-                  onChange={(e) => setForm({ ...form, fieldOfStudy: e.target.value })}
-                  placeholder="e.g., Computer Science"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">Institution Name *</label>
-                <Input
-                  value={form.institutionName}
-                  onChange={(e) => setForm({ ...form, institutionName: e.target.value })}
-                  placeholder="e.g., College Name"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">University</label>
-                <Input
-                  value={form.university || ''}
-                  onChange={(e) => setForm({ ...form, university: e.target.value })}
-                  placeholder="e.g., University Name"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">Start Date *</label>
-                <Input
-                  type="date"
-                  value={form.startDate}
-                  onChange={(e) => setForm({ ...form, startDate: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">End Date</label>
-                <Input
-                  type="date"
-                  value={form.endDate || ''}
-                  onChange={(e) => setForm({ ...form, endDate: e.target.value })}
-                  disabled={form.isCurrent}
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">CGPA / Percentage</label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  value={form.percentageOrCgpa || ''}
-                  onChange={(e) =>
-                    setForm({ ...form, percentageOrCgpa: parseFloat(e.target.value) })
-                  }
-                  placeholder="e.g., 8.5"
-                />
-              </div>
-              <div className="flex items-center pt-8">
-                <Checkbox
-                  id="isCurrent"
-                  checked={form.isCurrent}
-                  onCheckedChange={(checked) =>
-                    setForm({ ...form, isCurrent: !!checked, endDate: '' })
-                  }
-                />
-                <label htmlFor="isCurrent" className="ml-2 text-sm font-medium cursor-pointer">
-                  Currently studying
-                </label>
-              </div>
-            </div>
 
-            <div>
-              <label className="block text-sm font-medium mb-1">Description</label>
-              <Textarea
-                value={form.description || ''}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
-                placeholder="Add any additional details about your education..."
-                rows={4}
-              />
-            </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="edu-description">Description</Label>
+                <Textarea
+                  id="edu-description"
+                  value={form.description}
+                  onChange={(e) => set('description', e.target.value)}
+                  placeholder="Add any additional details about your education..."
+                  rows={4}
+                />
+              </div>
 
-            <div className="flex gap-2">
-              <Button
-                onClick={handleSubmit}
-                disabled={addEducation.isPending || updateEducation.isPending}
-              >
-                {editingId ? 'Update' : 'Add'} Education
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  resetForm();
-                  setShowForm(false);
-                }}
-              >
-                Cancel
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+              <div className="flex gap-2">
+                <Button onClick={handleSubmit} disabled={saving}>
+                  {saving ? 'Saving…' : `${editingId ? 'Update' : 'Add'} Education`}
+                </Button>
+                <Button variant="outline" onClick={() => { resetForm(); setShowForm(false); }}>
+                  Cancel
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
       )}
 
-      {/* Educations List */}
       {educations.length === 0 ? (
         <Card>
           <CardContent className="pt-6">
-            <p className="text-gray-600 text-center">No education added yet</p>
+            <p className="text-muted-foreground text-center">No education added yet</p>
           </CardContent>
         </Card>
       ) : (
@@ -293,53 +315,31 @@ export function EducationPage() {
                 <div className="flex justify-between items-start">
                   <div className="flex-1">
                     <h3 className="text-lg font-semibold">{education.degree}</h3>
-                    <p className="text-gray-600">{education.institutionName}</p>
-                    {education.university && (
-                      <p className="text-sm text-gray-600">{education.university}</p>
-                    )}
-                    {education.fieldOfStudy && (
-                      <p className="text-sm text-gray-600">Field: {education.fieldOfStudy}</p>
-                    )}
+                    <p className="text-muted-foreground">{education.institutionName}</p>
+                    {education.university && <p className="text-sm text-muted-foreground">{education.university}</p>}
+                    {education.fieldOfStudy && <p className="text-sm text-muted-foreground">Field: {education.fieldOfStudy}</p>}
                     <div className="mt-2 flex gap-2 flex-wrap">
-                      {education.isCurrent && <Badge>Currently Studying</Badge>}
-                      {education.percentageOrCgpa && (
-                        <Badge variant="secondary">
-                          {education.percentageOrCgpa.toFixed(2)}
-                        </Badge>
+                      {education.isCurrent && <Badge>Currently studying</Badge>}
+                      {education.percentageOrCgpa != null && (
+                        <Badge variant="secondary">{formatScore(education.percentageOrCgpa)}</Badge>
                       )}
                     </div>
-                    <p className="text-sm text-gray-600 mt-2">
-                      {new Date(education.startDate).toLocaleDateString('en-IN', {
-                        month: 'short',
-                        year: 'numeric',
-                      })}{' '}
-                      -{' '}
-                      {education.isCurrent
-                        ? 'Present'
-                        : new Date(education.endDate).toLocaleDateString('en-IN', {
-                            month: 'short',
-                            year: 'numeric',
-                          })}
+                    <p className="text-sm text-muted-foreground mt-2">
+                      {formatMonthYear(education.startDate) || 'Start date not set'} –{' '}
+                      {education.isCurrent ? 'Present' : formatMonthYear(education.endDate) || 'End date not set'}
                     </p>
-                    {education.description && (
-                      <p className="text-sm text-gray-700 mt-2 line-clamp-2">
-                        {education.description}
-                      </p>
-                    )}
+                    {education.description && <p className="text-sm mt-2 line-clamp-2">{education.description}</p>}
                   </div>
                   <div className="flex gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleEdit(education)}
-                    >
+                    <Button variant="outline" size="sm" onClick={() => handleEdit(education)} aria-label="Edit education">
                       <Edit className="h-4 w-4" />
                     </Button>
                     <Button
                       variant="outline"
                       size="sm"
                       onClick={() => setDeleteId(education.educationId)}
-                      className="text-red-600"
+                      className="text-destructive"
+                      aria-label="Delete education"
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>
@@ -351,21 +351,18 @@ export function EducationPage() {
         </div>
       )}
 
-      {/* Delete Confirmation */}
-      <AlertDialog open={!!deleteId}>
+      <AlertDialog open={!!deleteId} onOpenChange={(open) => !open && !deleteEducation.isPending && setDeleteId(null)}>
         <AlertDialogContent>
-          <AlertDialogTitle>Delete Education?</AlertDialogTitle>
-          <AlertDialogDescription>
-            This action cannot be undone. The education record will be permanently deleted.
-          </AlertDialogDescription>
-          <div className="flex gap-2">
-            <AlertDialogCancel onClick={() => setDeleteId(null)}>
-              Cancel
-            </AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete} className="bg-red-600">
-              Delete
-            </AlertDialogAction>
-          </div>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this education entry?</AlertDialogTitle>
+            <AlertDialogDescription>This can't be undone.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteEducation.isPending}>Cancel</AlertDialogCancel>
+            <Button variant="destructive" onClick={handleDelete} disabled={deleteEducation.isPending}>
+              {deleteEducation.isPending ? 'Deleting…' : 'Delete'}
+            </Button>
+          </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
     </div>

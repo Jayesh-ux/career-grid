@@ -218,7 +218,8 @@ export interface JobseekerSkillResponse {
   id?: number;
   profileId?: number;
   skillId?: number;
-  skill?: SkillResponse;
+  /** Flattened from the skill catalogue by profile-service (there is no nested `skill`). */
+  skillName?: string;
   proficiencyLevel: ProficiencyLevel;
   yearsOfExperience?: number;
   endorsements?: number;
@@ -425,7 +426,8 @@ export interface EmployerProfileResponse {
 }
 
 export interface CreateEmployerProfileRequest {
-  companyId: number;
+  /** Optional: omit for an independent recruiter with no company. */
+  companyId?: number;
   companyName: string;
   companyWebsite?: string;
   companyDescription?: string;

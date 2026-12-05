@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Search, Menu, X, Briefcase, Building } from "lucide-react";
+import { Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -11,361 +10,183 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectTrigger,
-  SelectContent,
-  SelectItem,
-  SelectValue,
-} from "@/components/ui/select";
-import { toast } from "sonner";
+import { Logo } from "@/components/brand/Logo";
 import { useAuth } from "@/context/AuthContext";
-import OtpModal from "./auth/OtpModal";
+import { MessagesLink, NotificationBell } from "@/components/notifications/NotificationBell";
 
+/**
+ * Masthead. Text-only navigation with an ink underline on the current section,
+ * the way a publication marks its sections, instead of icon pills.
+ */
 export default function Header() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  // Dialog open states
-  const [loginOpen, setLoginOpen] = useState(false);
-  const [registerOpen, setRegisterOpen] = useState(false);
-  const [showOtpModal, setShowOtpModal] = useState(false);
-
-  // Forms
-  const [loginForm, setLoginForm] = useState({ email: "", password: "" });
-  const [registerForm, setRegisterForm] = useState({
-    email: "",
-    password: "",
-    name: "",
-    phone: "",
-    userType: "JOBSEEKER" as const,
-  });
-
-  // OTP tracking
-  const [otpPurpose, setOtpPurpose] = useState<'login' | 'registration'>('login');
-  const [pendingPhone, setPendingPhone] = useState("");
-
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, isAuthenticated, initiateLogin, initiateRegister, verifyOtp, logout, isLoading } = useAuth();
+  const { user, isAuthenticated, logout } = useAuth();
 
-  // phone regex per OpenAPI: ^(\+91)?[6-9][0-9]{9}$
-  const phoneRegex = /^(\+91)?[6-9][0-9]{9}$/;
+  // Stay highlighted on sub-pages: "My Profile" on /profile/jobseeker/skills,
+  // "My Jobs" on /employer/jobs/12. A trailing "/me" marks the section root.
+  const isActive = (path: string) => {
+    const section = path.replace(/\/me$/, "");
+    return location.pathname === path || location.pathname.startsWith(`${section}/`);
+  };
 
-  const isActive = (path: string) => location.pathname === path;
-
+  const isJobseeker = isAuthenticated && user?.userType === "JOBSEEKER";
+  const isEmployer = isAuthenticated && user?.userType === "EMPLOYER";
+  const isSuperAdmin = isAuthenticated && user?.userType === "SUPER_ADMIN";
   const navItems = [
-    { name: "Find Jobs", path: "/find-jobs", icon: Search },
-    { name: "Companies", path: "/companies", icon: Building },
-    { name: "Post a Job", path: "/post-job", icon: Briefcase },
+    { name: "Find jobs", path: "/find-jobs" },
+    { name: "Companies", path: "/companies" },
+    ...(isSuperAdmin
+      ? [{ name: "Admin console", path: "/admin" }]
+      : isJobseeker
+        ? [
+            { name: "Applications", path: "/applications" },
+            { name: "Alerts", path: "/alerts" },
+            { name: "Profile", path: "/profile/jobseeker/me" },
+          ]
+        : isEmployer
+          ? [
+              { name: "Post a job", path: "/post-job" },
+              { name: "My jobs", path: "/employer/jobs" },
+              { name: "Applicants", path: "/employer/applicants" },
+              { name: "Talent", path: "/company/talent" },
+            ]
+          : [{ name: "Pricing", path: "/pricing" }]),
   ];
 
-  // ---------- AUTH / FORM HANDLERS ----------
-
-  async function onLoginSubmit(e: React.FormEvent) {
-    e.preventDefault();
-
-    try {
-      const phone = await initiateLogin(loginForm.email, loginForm.password);
-      setPendingPhone(phone || loginForm.email);
-      setOtpPurpose('login');
-      setLoginOpen(false);
-      setShowOtpModal(true);
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || err?.message || "Login failed");
-    }
-  }
-
-  async function onRegisterSubmit(e: React.FormEvent) {
-    e.preventDefault();
-
-    if (!registerForm.email || !registerForm.password) {
-      toast.error("Email and password are required");
-      return;
-    }
-
-    if (!registerForm.phone || !phoneRegex.test(registerForm.phone)) {
-      toast.error("Phone must be a valid Indian number, e.g. +919876543210 or 9876543210");
-      return;
-    }
-
-    try {
-      await initiateRegister({
-        email: registerForm.email,
-        password: registerForm.password,
-        phone: registerForm.phone,
-        userType: registerForm.userType,
-        name: registerForm.name,
-      });
-
-      setPendingPhone(registerForm.phone);
-      setOtpPurpose('registration');
-      setRegisterOpen(false);
-      setShowOtpModal(true);
-    } catch (err: any) {
-      const errorMsg = err?.response?.data?.message || err?.message || "Registration failed";
-      console.error('Registration error:', err);
-      toast.error(errorMsg);
-    }
-  }
-
-  async function handleVerifyOtp(otp: string) {
-    try {
-      await verifyOtp(pendingPhone, otp, otpPurpose);
-      setShowOtpModal(false);
-      toast.success(otpPurpose === 'login' ? 'Login successful!' : 'Registration completed!');
-
-      // Reset forms
-      setLoginForm({ email: "", password: "" });
-      setRegisterForm({ email: "", password: "", name: "", phone: "", userType: "JOBSEEKER" });
-      setPendingPhone("");
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || err?.message || 'OTP verification failed');
-      throw err;
-    }
-  }
+  // Sign-in and registration live on /auth only (one set of validation, OTP and
+  // forgot-password). `from` brings the user back to this page afterwards.
+  const goToAuth = (tab: "login" | "register") =>
+    navigate(tab === "register" ? "/auth?tab=register" : "/auth", { state: { from: location } });
 
   function onLogout() {
     logout();
     navigate("/");
   }
 
+  const initial = (user?.name || user?.email || "U").charAt(0).toUpperCase();
+
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-border/40 bg-white dark:bg-[#0a0a0a] text-black dark:text-white backdrop-blur-lg">
+    <header className="sticky top-0 z-50 w-full border-b border-foreground/15 bg-background/90 backdrop-blur-md supports-[backdrop-filter]:bg-background/75">
       <div className="container mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex h-16 items-center justify-between">
-          {/* Logo */}
-          <Link to="/" className="flex items-center space-x-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-primary">
-              <Briefcase className="h-5 w-5 text-primary-foreground" />
-            </div>
-            <span className="text-xl font-bold">CareerGrid</span>
+        <div className="flex h-16 items-center justify-between gap-6">
+          <Link to="/" className="shrink-0 rounded-sm focus-visible:outline-offset-4" aria-label="CareerGrid home">
+            <Logo />
           </Link>
 
-          {/* Desktop Navigation */}
-          <nav className="hidden md:flex items-center space-x-1">
-            {navItems.map((item) => (
-              <Link
-                key={item.path}
-                to={item.path}
-                className={`flex items-center space-x-2 px-4 py-2 rounded-lg text-sm ${
-                  isActive(item.path) ? "bg-primary/20 text-primary" : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
-                }`}
-              >
-                <item.icon className="h-4 w-4" />
-                <span>{item.name}</span>
-              </Link>
-            ))}
+          <nav className="hidden md:flex h-full items-stretch gap-7" aria-label="Main">
+            {navItems.map((item) => {
+              const active = isActive(item.path);
+              return (
+                <Link
+                  key={item.path}
+                  to={item.path}
+                  aria-current={active ? "page" : undefined}
+                  className={`relative flex items-center text-sm transition-colors ${
+                    active ? "text-foreground font-medium" : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {item.name}
+                  {active && <span className="absolute inset-x-0 -bottom-px h-[2px] bg-foreground" aria-hidden="true" />}
+                </Link>
+              );
+            })}
           </nav>
 
-          {/* Desktop Actions - auth aware */}
-          <div className="hidden md:flex items-center space-x-3">
+          <div className="hidden md:flex items-center gap-2">
             {!isAuthenticated ? (
               <>
-                <Button onClick={() => setLoginOpen(true)}>Sign in</Button>
-                <Button variant="outline" onClick={() => setRegisterOpen(true)}>Register</Button>
+                <Button variant="ghost" onClick={() => goToAuth("login")}>Sign in</Button>
+                <Button onClick={() => goToAuth("register")}>Create account</Button>
               </>
             ) : (
+              <>
+              {!isSuperAdmin && <MessagesLink />}
+              <NotificationBell />
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" className="flex items-center gap-2">
-                    <div className="h-8 w-8 rounded-full bg-primary/20 flex items-center justify-center text-primary text-xs font-semibold">
-                      {user?.name ? user.name.charAt(0).toUpperCase() : user?.email ? user.email.charAt(0).toUpperCase() : "U"}
-                    </div>
-                    {user?.name && <span className="text-sm font-medium">{user.name}</span>}
+                  <Button variant="ghost" className="gap-2.5 pl-1.5 pr-3">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full border border-foreground/70 font-display text-sm">
+                      {initial}
+                    </span>
+                    {user?.name && <span className="text-sm font-medium max-w-[10rem] truncate">{user.name}</span>}
                   </Button>
                 </DropdownMenuTrigger>
-
-                <DropdownMenuContent align="end" className="bg-black text-white border border-white/10 shadow-xl rounded-lg">
-                  <DropdownMenuLabel className="text-white/80">
-                    <Link to="/dashboard" className="block text-white/80">Account</Link>
+                <DropdownMenuContent align="end" className="w-56">
+                  <DropdownMenuLabel className="font-normal">
+                    <p className="eyebrow">Signed in as</p>
+                    <p className="mt-1 truncate text-sm">{user?.email}</p>
                   </DropdownMenuLabel>
-                  <DropdownMenuSeparator className="bg-white/10" />
-                  <DropdownMenuItem onClick={() => navigate("/dashboard")} className="text-white hover:bg-white/10">My Profile & Settings</DropdownMenuItem>
-                  <DropdownMenuItem onClick={onLogout} className="text-red-400 hover:bg-red-900/30">Logout</DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => navigate("/dashboard")}>Dashboard & settings</DropdownMenuItem>
+                  {!isSuperAdmin && (
+                    <DropdownMenuItem onClick={() => navigate(isEmployer ? "/profile/employer/me" : "/profile/jobseeker/me")}>
+                      {isEmployer ? "Employer profile" : "My profile"}
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={onLogout} className="text-destructive focus:text-destructive">
+                    Sign out
+                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+              </>
             )}
           </div>
 
-          {/* Mobile Menu Button */}
-          <Button variant="ghost" size="sm" className="md:hidden" onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}>
+          {isAuthenticated && (
+            <div className="ml-auto flex items-center md:hidden">
+              {!isSuperAdmin && <MessagesLink />}
+              <NotificationBell />
+            </div>
+          )}
+          <Button
+            variant="ghost"
+            size="icon"
+            className="md:hidden"
+            aria-label={isMobileMenuOpen ? "Close menu" : "Open menu"}
+            aria-expanded={isMobileMenuOpen}
+            onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+          >
             {isMobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </Button>
         </div>
 
-        {/* Mobile Navigation */}
         {isMobileMenuOpen && (
-          <div className="md:hidden py-4 border-t border-border/40 animate-fade-in">
-            <nav className="flex flex-col space-y-2">
-              {navItems.map((item) => (
+          <div className="md:hidden border-t border-foreground/15 pb-5">
+            <nav className="flex flex-col" aria-label="Main">
+              {navItems.map((item, index) => (
                 <Link
                   key={item.path}
                   to={item.path}
-                  className={`flex items-center space-x-3 px-4 py-3 rounded-lg text-sm font-medium transition-all duration-200 ${
-                    isActive(item.path) ? "bg-primary/20 text-primary" : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
-                  }`}
                   onClick={() => setIsMobileMenuOpen(false)}
+                  className={`flex items-baseline gap-4 border-b border-border py-3.5 ${
+                    isActive(item.path) ? "text-foreground" : "text-muted-foreground"
+                  }`}
                 >
-                  <item.icon className="h-4 w-4" />
-                  <span>{item.name}</span>
+                  <span className="figure text-xs text-muted-foreground">{String(index + 1).padStart(2, "0")}</span>
+                  <span className="font-display text-xl">{item.name}</span>
                 </Link>
               ))}
-
-              <div className="flex items-center justify-between pt-4 border-t border-border/40 space-x-2">
-                {!isAuthenticated ? (
-                  <>
-                    <Button className="w-full" onClick={() => { setLoginOpen(true); setIsMobileMenuOpen(false); }}>Sign in</Button>
-                    <Button variant="secondary" className="w-full" onClick={() => { setRegisterOpen(true); setIsMobileMenuOpen(false); }}>Register</Button>
-                  </>
-                ) : (
-                  <div className="flex w-full items-center gap-3">
-                    <Link to="/dashboard" onClick={() => setIsMobileMenuOpen(false)} className="w-full">
-                      <Button variant="secondary" className="w-full">Profile</Button>
-                    </Link>
-                    <Button variant="ghost" className="w-full" onClick={() => { onLogout(); setIsMobileMenuOpen(false); }}>Logout</Button>
-                  </div>
-                )}
-              </div>
             </nav>
+            <div className="mt-5 grid grid-cols-2 gap-2">
+              {!isAuthenticated ? (
+                <>
+                  <Button variant="outline" onClick={() => { goToAuth("login"); setIsMobileMenuOpen(false); }}>Sign in</Button>
+                  <Button onClick={() => { goToAuth("register"); setIsMobileMenuOpen(false); }}>Create account</Button>
+                </>
+              ) : (
+                <>
+                  <Button variant="outline" onClick={() => { navigate("/dashboard"); setIsMobileMenuOpen(false); }}>Dashboard</Button>
+                  <Button variant="ghost" onClick={() => { onLogout(); setIsMobileMenuOpen(false); }}>Sign out</Button>
+                </>
+              )}
+            </div>
           </div>
         )}
       </div>
-
-      {/* ---------------- LOGIN DIALOG ---------------- */}
-      <Dialog open={loginOpen} onOpenChange={setLoginOpen}>
-        <DialogContent className="bg-white dark:bg-[#0a0a0a] text-black dark:text-white [&>button]:hidden">
-          <DialogHeader className="flex flex-row items-center justify-between">
-            <DialogTitle>Sign in</DialogTitle>
-            <button type="button" onClick={() => setLoginOpen(false)} aria-label="Close login dialog">
-              <X className="h-5 w-5" />
-            </button>
-          </DialogHeader>
-          <DialogDescription className="text-xs text-muted-foreground mb-4">
-            Enter your credentials to continue
-          </DialogDescription>
-
-          <form onSubmit={onLoginSubmit} className="space-y-3">
-            <div className="space-y-1">
-              <label className="text-xs text-muted-foreground">Email</label>
-              <Input
-                placeholder="you@example.com"
-                type="email"
-                value={loginForm.email}
-                onChange={(e) => setLoginForm({ ...loginForm, email: e.target.value })}
-                required
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs text-muted-foreground">Password</label>
-              <Input
-                placeholder="••••••••"
-                type="password"
-                value={loginForm.password}
-                onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })}
-                required
-              />
-            </div>
-
-            <div className="flex items-center justify-between">
-              <button type="button" className="text-xs underline text-muted-foreground">
-                Forgot password?
-              </button>
-
-              <Button type="submit" disabled={isLoading}>
-                {isLoading ? "Please wait..." : "Continue to OTP"}
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* ---------------- REGISTER DIALOG ---------------- */}
-      <Dialog open={registerOpen} onOpenChange={setRegisterOpen}>
-        <DialogContent className="bg-white dark:bg-[#0a0a0a] text-black dark:text-white [&>button]:hidden">
-          <DialogHeader className="flex flex-row items-center justify-between">
-            <DialogTitle>Create account</DialogTitle>
-            <button type="button" onClick={() => setRegisterOpen(false)} aria-label="Close register dialog">
-              <X className="h-5 w-5" />
-            </button>
-          </DialogHeader>
-          <DialogDescription className="text-xs text-muted-foreground mb-4">
-            Fill in your details to create a new account
-          </DialogDescription>
-
-          <form onSubmit={onRegisterSubmit} className="space-y-3">
-            <div className="space-y-1">
-              <label className="text-xs text-muted-foreground">Full name</label>
-              <Input
-                placeholder="John Doe"
-                value={registerForm.name}
-                onChange={(e) => setRegisterForm({ ...registerForm, name: e.target.value })}
-                required
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs text-muted-foreground">Email</label>
-              <Input
-                placeholder="you@example.com"
-                type="email"
-                value={registerForm.email}
-                onChange={(e) => setRegisterForm({ ...registerForm, email: e.target.value })}
-                required
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs text-muted-foreground">Phone</label>
-              <Input
-                placeholder="9876543210"
-                value={registerForm.phone}
-                onChange={(e) => setRegisterForm({ ...registerForm, phone: e.target.value })}
-                required
-              />
-              <p className="text-xs text-muted-foreground">We will send a 6-digit code to verify your account.</p>
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs text-muted-foreground">Role</label>
-              <Select value={registerForm.userType} onValueChange={(value: any) => setRegisterForm({ ...registerForm, userType: value })}>
-                <SelectTrigger className="w-full h-10 rounded-md border border-white/20 bg-[#0b0b0b] text-white">
-                  <SelectValue placeholder="Select role" />
-                </SelectTrigger>
-                <SelectContent className="bg-[#0b0b0b] text-white border border-white/20 rounded-md shadow-xl">
-                  <SelectItem value="JOBSEEKER" className="hover:bg-white/10">Jobseeker</SelectItem>
-                  <SelectItem value="EMPLOYER" className="hover:bg-white/10">Employer</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs text-muted-foreground">Password</label>
-              <Input
-                placeholder="••••••••"
-                type="password"
-                value={registerForm.password}
-                onChange={(e) => setRegisterForm({ ...registerForm, password: e.target.value })}
-                required
-              />
-            </div>
-
-            <Button type="submit" className="w-full" disabled={isLoading}>
-              {isLoading ? "Creating..." : "Create account"}
-            </Button>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* ---------------- OTP MODAL (Shared for Login & Register) ---------------- */}
-<OtpModal
-  open={showOtpModal}
-  onClose={() => setShowOtpModal(false)}
-  onSubmit={handleVerifyOtp}
-  title={otpPurpose === 'login' ? 'Verify Login OTP' : 'Verify Registration OTP'}
-/>
-
     </header>
   );
 }

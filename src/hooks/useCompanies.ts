@@ -9,7 +9,7 @@ import type {
   CreateCompanyRequest,
   UpdateCompanyRequest,
 } from '@/api/types/openapi';
-import { CompanyApi } from '@/lib/api';
+import { CompanyApi } from '@/lib/services/profileService';
 
 /**
  * Hook: Get paginated list of companies.
@@ -78,6 +78,12 @@ export function useUpdateCompany(companyId: number) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['company', companyId] });
       queryClient.invalidateQueries({ queryKey: ['companies'] });
+      queryClient.invalidateQueries({ queryKey: ['companies-search'] });
+      queryClient.invalidateQueries({ queryKey: ['my-companies'] });
+      queryClient.invalidateQueries({ queryKey: ['featured-companies'] });
+      // Linked employer profiles are synced server-side with the company's details.
+      queryClient.invalidateQueries({ queryKey: ['my-employer-profile'] });
+      queryClient.invalidateQueries({ queryKey: ['company-employers'] });
     },
   });
 }

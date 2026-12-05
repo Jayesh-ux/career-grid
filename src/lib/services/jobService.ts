@@ -1,4 +1,8 @@
 import { jobApi } from '../apiClient';
+import type { PaginatedResponse } from '@/lib/pagination';
+import type { MatchResult } from '@/lib/matching';
+
+export type { PaginatedResponse };
 
 // ============================================
 // TYPES & INTERFACES
@@ -7,26 +11,40 @@ import { jobApi } from '../apiClient';
 export interface JobSkillRequirement {
   skillId: number;
   skillName?: string;
-  importance: 'REQUIRED' | 'PREFERRED' | 'OPTIONAL';
-  minExperienceYears: number;
+  importance: 'REQUIRED' | 'PREFERRED' | 'NICE_TO_HAVE';
+  minExperienceYears?: number;
 }
 
+export type EmploymentType =
+  | 'FULL_TIME'
+  | 'PART_TIME'
+  | 'CONTRACT'
+  | 'INTERNSHIP'
+  | 'FREELANCE';
+
+export type ExperienceLevel = 'ENTRY' | 'JUNIOR' | 'MID' | 'SENIOR' | 'LEAD';
+
+/**
+ * Only jobTitle, jobDescription, employmentType and jobLocation are required by the
+ * backend. The enum-style values match what the server stores and what the search
+ * filters compare against — this used to send display strings like 'Full-time'.
+ */
 export interface CreateJobRequest {
   jobTitle: string;
   jobDescription: string;
-  jobRequirements: string;
-  employmentType: 'Full-time' | 'Part-time' | 'Contract' | 'Internship' | 'Freelance';
-  experienceLevel: '0-1' | '1-3' | '3-5' | '5-10' | '10+';
-  minExperienceYears: number;
-  maxExperienceYears: number;
-  minSalary: number;
-  maxSalary: number;
+  jobRequirements?: string;
+  employmentType: EmploymentType;
+  experienceLevel?: ExperienceLevel;
+  minExperienceYears?: number;
+  maxExperienceYears?: number;
+  minSalary?: number;
+  maxSalary?: number;
   jobLocation: string;
-  isRemote: boolean;
-  industry: string;
-  department: string;
-  numberOfOpenings: number;
-  applicationDeadline: string;
+  isRemote?: boolean;
+  industry?: string;
+  department?: string;
+  numberOfOpenings?: number;
+  applicationDeadline?: string;
   skills?: JobSkillRequirement[];
 }
 
@@ -34,7 +52,11 @@ export interface JobResponse {
   jobId: number;
   jobTitle: string;
   employerId: number;
+  /** Null for independent recruiters. */
+  companyId?: number | null;
   companyName: string;
+  /** True when the posting recruiter was accepted into their company by its admin. */
+  employerVerified?: boolean | null;
   jobDescription: string;
   jobRequirements: string;
   employmentType: string;
@@ -56,6 +78,7 @@ export interface JobResponse {
   skills?: JobSkillRequirement[];
 }
 
+/** Mirrors the backend JobSearchRequest DTO exactly. */
 export interface JobSearchRequest {
   jobTitle?: string;
   location?: string;
@@ -65,18 +88,18 @@ export interface JobSearchRequest {
   minSalary?: number;
   maxSalary?: number;
   isRemote?: boolean;
-  companyName?: string;
+  skillId?: number;
+  companyId?: number;
+  postedWithinDays?: number;
   page?: number;
   size?: number;
+  /** postedAt | salary | title | deadline */
+  sortBy?: string;
+  /** ASC | DESC */
+  sortDirection?: 'ASC' | 'DESC';
 }
 
-export interface PaginatedResponse<T> {
-  content: T[];
-  totalElements: number;
-  totalPages: number;
-  size: number;
-  number: number;
-}
+
 
 export interface JobStatisticsResponse {
   activeJobs: number;
@@ -122,20 +145,22 @@ export const deleteJob = async (jobId: number): Promise<void> => {
   await jobApi.delete(`/api/v1/jobs/${jobId}`);
 };
 
-export const closeJob = async (jobId: number): Promise<JobResponse> => {
-  const response = await jobApi.patch<JobResponse>(`/api/v1/jobs/${jobId}/close`);
+export type JobStatus = 'ACTIVE' | 'PAUSED' | 'CLOSED' | 'DRAFT';
+
+/** The backend models status as one endpoint with a query param, not three verbs. */
+export const updateJobStatus = async (
+  jobId: number,
+  status: JobStatus
+): Promise<JobResponse> => {
+  const response = await jobApi.patch<JobResponse>(
+    `/api/v1/jobs/${jobId}/status?status=${status}`
+  );
   return response.data;
 };
 
-export const pauseJob = async (jobId: number): Promise<JobResponse> => {
-  const response = await jobApi.patch<JobResponse>(`/api/v1/jobs/${jobId}/pause`);
-  return response.data;
-};
-
-export const reopenJob = async (jobId: number): Promise<JobResponse> => {
-  const response = await jobApi.patch<JobResponse>(`/api/v1/jobs/${jobId}/reopen`);
-  return response.data;
-};
+export const closeJob = (jobId: number) => updateJobStatus(jobId, 'CLOSED');
+export const pauseJob = (jobId: number) => updateJobStatus(jobId, 'PAUSED');
+export const reopenJob = (jobId: number) => updateJobStatus(jobId, 'ACTIVE');
 
 export const searchJobs = async (
   searchParams: JobSearchRequest
@@ -144,6 +169,22 @@ export const searchJobs = async (
     '/api/v1/jobs/search',
     searchParams
   );
+  return response.data;
+};
+
+/** Public paged listing — works without a token, used by the home page and /find-jobs. */
+export const browseJobs = async (
+  params: Partial<JobSearchRequest> & { page?: number; size?: number } = {}
+): Promise<PaginatedResponse<JobResponse>> => {
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') {
+      query.append(key, String(value));
+    }
+  });
+
+  const suffix = query.toString() ? `?${query.toString()}` : '';
+  const response = await jobApi.get<PaginatedResponse<JobResponse>>(`/api/v1/jobs${suffix}`);
   return response.data;
 };
 
@@ -156,23 +197,68 @@ export const getJobStatistics = async (): Promise<JobStatisticsResponse> => {
 // JOB APPLICATIONS
 // ============================================
 
+export type ApplicationStatus =
+  | 'APPLIED'
+  | 'SHORTLISTED'
+  | 'INTERVIEW_SCHEDULED'
+  | 'REJECTED'
+  | 'HIRED'
+  | 'WITHDRAWN';
+
+/** Mirrors the backend ApplicationResponse DTO. */
 export interface ApplicationResponse {
   applicationId: number;
   jobId: number;
   jobTitle: string;
+  companyName: string;
   profileId: number;
   candidateName: string;
   candidateEmail?: string;
-  candidatePhone?: string;
-  employerId: number;
-  companyName: string;
   coverLetter: string;
-  applicationStatus: 'APPLIED' | 'SHORTLISTED' | 'INTERVIEW_SCHEDULED' | 'REJECTED' | 'HIRED' | 'WITHDRAWN';
+  resumePath?: string;
+  applicationStatus: ApplicationStatus;
   appliedAt: string;
   statusUpdatedAt?: string;
-  statusNotes?: string;
-  rating?: number;
+  employerNotes?: string;
+  ratingByEmployer?: number;
   trackingHistory?: ApplicationTrackingResponse[];
+}
+
+/** The lighter shape returned by the paged application list endpoints. */
+export interface ApplicationSummaryResponse {
+  applicationId: number;
+  jobId: number;
+  jobTitle: string;
+  companyName: string;
+  jobLocation: string;
+  profileId: number;
+  candidateName: string;
+  applicationStatus: ApplicationStatus;
+  appliedAt: string;
+  ratingByEmployer?: number;
+  /** Employer views only: 0–100 over the known parts, null when nothing could be compared. */
+  matchScore?: number | null;
+  match?: MatchResult | null;
+}
+
+/** Mirrors the backend SavedJobResponse DTO. */
+export interface SavedJobResponse {
+  savedJobId: number;
+  jobId: number;
+  jobTitle: string;
+  companyName: string;
+  jobLocation: string;
+  isRemote: boolean;
+  employmentType: string;
+  experienceLevel: string;
+  minSalary: number;
+  maxSalary: number;
+  applicationDeadline: string;
+  jobStatus: string;
+  postedAt: string;
+  savedAt: string;
+  applicationsCount: number;
+  hasApplied: boolean;
 }
 
 export interface ApplicationTrackingResponse {
@@ -202,8 +288,9 @@ export const applyToJob = async (jobId: number, coverLetter: string): Promise<Ap
   return response.data;
 };
 
-export const hasAppliedToJob = async (jobId: number): Promise<{ hasApplied: boolean }> => {
-  const response = await jobApi.get<{ hasApplied: boolean }>(`/api/v1/jobs/${jobId}/has-applied`);
+/** The endpoint returns a bare boolean, not an object. */
+export const hasAppliedToJob = async (jobId: number): Promise<boolean> => {
+  const response = await jobApi.get<boolean>(`/api/v1/jobs/${jobId}/has-applied`);
   return response.data;
 };
 
@@ -211,10 +298,10 @@ export const getMyApplications = async (
   page = 0,
   size = 10,
   status?: string
-): Promise<PaginatedResponse<ApplicationResponse>> => {
+): Promise<PaginatedResponse<ApplicationSummaryResponse>> => {
   const params = new URLSearchParams({ page: String(page), size: String(size) });
   if (status) params.append('status', status);
-  const response = await jobApi.get<PaginatedResponse<ApplicationResponse>>(
+  const response = await jobApi.get<PaginatedResponse<ApplicationSummaryResponse>>(
     `/api/v1/applications/my-applications?${params.toString()}`
   );
   return response.data;
@@ -224,11 +311,14 @@ export const getJobApplications = async (
   jobId: number,
   page = 0,
   size = 10,
-  status?: string
-): Promise<PaginatedResponse<ApplicationResponse>> => {
+  status?: string,
+  /** 'match' ranks by match score (best first); default newest first. */
+  sort?: 'match' | 'newest'
+): Promise<PaginatedResponse<ApplicationSummaryResponse>> => {
   const params = new URLSearchParams({ page: String(page), size: String(size) });
   if (status) params.append('status', status);
-  const response = await jobApi.get<PaginatedResponse<ApplicationResponse>>(
+  if (sort === 'match') params.append('sort', 'match');
+  const response = await jobApi.get<PaginatedResponse<ApplicationSummaryResponse>>(
     `/api/v1/jobs/${jobId}/applications?${params.toString()}`
   );
   return response.data;
@@ -236,10 +326,13 @@ export const getJobApplications = async (
 
 export const getAllEmployerApplications = async (
   page = 0,
-  size = 10
-): Promise<PaginatedResponse<ApplicationResponse>> => {
-  const response = await jobApi.get<PaginatedResponse<ApplicationResponse>>(
-    `/api/v1/applications/employer/all?page=${page}&size=${size}`
+  size = 10,
+  status?: string
+): Promise<PaginatedResponse<ApplicationSummaryResponse>> => {
+  const params = new URLSearchParams({ page: String(page), size: String(size) });
+  if (status) params.append('status', status);
+  const response = await jobApi.get<PaginatedResponse<ApplicationSummaryResponse>>(
+    `/api/v1/applications/employer/all?${params.toString()}`
   );
   return response.data;
 };
@@ -295,22 +388,23 @@ export const getEmployerApplicationStats = async (): Promise<ApplicationStatisti
 // INTERVIEWS
 // ============================================
 
+/** Mirrors the backend InterviewResponse DTO. */
 export interface InterviewResponse {
   interviewId: number;
   applicationId: number;
   jobId: number;
   jobTitle: string;
+  profileId: number;
   candidateName: string;
-  employerId: number;
-  interviewType: 'Phone' | 'Video' | 'In-person' | 'Technical' | 'HR';
+  interviewType: string;
   scheduledDatetime: string;
   locationOrLink: string;
   interviewerDetails: string;
   instructions: string;
   status: 'SCHEDULED' | 'COMPLETED' | 'CANCELLED' | 'RESCHEDULED';
-  createdAt: string;
   feedback?: string;
   rating?: number;
+  createdAt: string;
 }
 
 export const scheduleInterview = async (
@@ -326,6 +420,13 @@ export const scheduleInterview = async (
   const response = await jobApi.post<InterviewResponse>(
     `/api/v1/applications/${applicationId}/interviews`,
     data
+  );
+  return response.data;
+};
+
+export const getApplicationInterviews = async (applicationId: number): Promise<InterviewResponse[]> => {
+  const response = await jobApi.get<InterviewResponse[]>(
+    `/api/v1/applications/${applicationId}/interviews`
   );
   return response.data;
 };
@@ -376,12 +477,9 @@ export const updateInterview = async (
   return response.data;
 };
 
-export const cancelInterview = async (interviewId: number, reason: string): Promise<InterviewResponse> => {
-  const response = await jobApi.patch<InterviewResponse>(
-    `/api/v1/interviews/${interviewId}/cancel`,
-    { reason }
-  );
-  return response.data;
+export const cancelInterview = async (interviewId: number, reason?: string): Promise<void> => {
+  // The backend cancels an interview by deleting it; there is no /cancel route.
+  await jobApi.delete(`/api/v1/interviews/${interviewId}`, { data: { reason } });
 };
 
 export const rescheduleInterview = async (
@@ -389,10 +487,12 @@ export const rescheduleInterview = async (
   newDatetime: string,
   reason?: string
 ): Promise<InterviewResponse> => {
-  const response = await jobApi.patch<InterviewResponse>(
-    `/api/v1/interviews/${interviewId}/reschedule`,
-    { newDatetime, reason }
-  );
+  // Rescheduling is an ordinary update of the scheduled time.
+  const response = await jobApi.put<InterviewResponse>(`/api/v1/interviews/${interviewId}`, {
+    scheduledDatetime: newDatetime,
+    status: 'RESCHEDULED',
+    instructions: reason,
+  });
   return response.data;
 };
 
@@ -413,270 +513,36 @@ export const submitInterviewFeedback = async (
 // ============================================
 
 export const saveJob = async (jobId: number): Promise<void> => {
-  await jobApi.post(`/api/v1/jobs/${jobId}/save`);
+  await jobApi.post(`/api/v1/saved-jobs/${jobId}`);
 };
 
 export const unsaveJob = async (jobId: number): Promise<void> => {
-  await jobApi.delete(`/api/v1/jobs/${jobId}/unsave`);
+  await jobApi.delete(`/api/v1/saved-jobs/${jobId}`);
 };
 
-export const getSavedJobs = async (page = 0, size = 10): Promise<PaginatedResponse<JobResponse>> => {
-  const response = await jobApi.get<PaginatedResponse<JobResponse>>(
-    `/api/v1/jobs/saved?page=${page}&size=${size}`
+export const getSavedJobs = async (
+  page = 0,
+  size = 10
+): Promise<PaginatedResponse<SavedJobResponse>> => {
+  const response = await jobApi.get<PaginatedResponse<SavedJobResponse>>(
+    `/api/v1/saved-jobs?page=${page}&size=${size}`
   );
   return response.data;
 };
 
 export const isJobSaved = async (jobId: number): Promise<{ isSaved: boolean }> => {
-  const response = await jobApi.get<{ isSaved: boolean }>(`/api/v1/jobs/${jobId}/is-saved`);
+  const response = await jobApi.get<{ isSaved: boolean }>(`/api/v1/saved-jobs/${jobId}/is-saved`);
   return response.data;
 };
 
 export const getSavedJobsCount = async (): Promise<{ count: number }> => {
-  const response = await jobApi.get<{ count: number }>('/api/v1/jobs/saved/count');
+  const response = await jobApi.get<{ count: number }>('/api/v1/saved-jobs/count');
   return response.data;
 };
 
 export const clearAllSavedJobs = async (): Promise<void> => {
-  await jobApi.delete('/api/v1/jobs/saved/clear-all');
+  await jobApi.delete('/api/v1/saved-jobs/clear-all');
 };
 
-// ============================================
-// JOB ALERTS
-// ============================================
-
-export interface JobAlertResponse {
-  alertId: number;
-  profileId: number;
-  alertName: string;
-  keywords: string;
-  location: string;
-  industry: string;
-  employmentType: string;
-  minSalary: number;
-  maxSalary: number;
-  experienceLevel: string;
-  isRemote: boolean;
-  frequency: 'DAILY' | 'WEEKLY' | 'INSTANT';
-  isActive: boolean;
-  createdAt: string;
-  lastSent: string | null;
-}
-
-export interface CreateJobAlertRequest {
-  alertName: string;
-  keywords?: string;
-  location?: string;
-  industry?: string;
-  employmentType?: string;
-  minSalary?: number;
-  maxSalary?: number;
-  experienceLevel?: string;
-  isRemote?: boolean;
-  frequency: 'DAILY' | 'WEEKLY' | 'INSTANT';
-}
-
-export const createJobAlert = async (data: CreateJobAlertRequest): Promise<JobAlertResponse> => {
-  const response = await jobApi.post<JobAlertResponse>('/api/v1/job-alerts', data);
-  return response.data;
-};
-
-export const getMyJobAlerts = async (): Promise<JobAlertResponse[]> => {
-  const response = await jobApi.get<JobAlertResponse[]>('/api/v1/job-alerts/my-alerts');
-  return response.data;
-};
-
-export const updateJobAlert = async (
-  alertId: number,
-  data: Partial<CreateJobAlertRequest>
-): Promise<JobAlertResponse> => {
-  const response = await jobApi.put<JobAlertResponse>(`/api/v1/job-alerts/${alertId}`, data);
-  return response.data;
-};
-
-export const deleteJobAlert = async (alertId: number): Promise<void> => {
-  await jobApi.delete(`/api/v1/job-alerts/${alertId}`);
-};
-
-export const toggleJobAlert = async (alertId: number): Promise<JobAlertResponse> => {
-  const response = await jobApi.patch<JobAlertResponse>(`/api/v1/job-alerts/${alertId}/toggle`);
-  return response.data;
-};
-
-export const getMatchingJobsForAlert = async (
-  alertId: number,
-  page = 0,
-  size = 10
-): Promise<PaginatedResponse<JobResponse>> => {
-  const response = await jobApi.get<PaginatedResponse<JobResponse>>(
-    `/api/v1/job-alerts/${alertId}/matching-jobs?page=${page}&size=${size}`
-  );
-  return response.data;
-};
-
-// ============================================
-// SUBSCRIPTIONS
-// ============================================
-
-export interface SubscriptionPlanResponse {
-  planId: number;
-  planName: string;
-  description: string;
-  price: number;
-  durationDays: number;
-  jobPostingLimit: number;
-  featuredJobSlots: number;
-  resumeAccessLimit: number;
-  supportLevel: string;
-  features: string[];
-  isActive: boolean;
-}
-
-export interface SubscriptionResponse {
-  subscriptionId: number;
-  employerId: number;
-  planId: number;
-  planName: string;
-  startDate: string;
-  endDate: string;
-  status: 'ACTIVE' | 'EXPIRED' | 'CANCELLED';
-  jobsPosted: number;
-  jobPostingLimit: number;
-  autoRenew: boolean;
-}
-
-export const getSubscriptionPlans = async (): Promise<SubscriptionPlanResponse[]> => {
-  const response = await jobApi.get<SubscriptionPlanResponse[]>('/api/v1/subscription-plans');
-  return response.data;
-};
-
-export const subscribeToPlan = async (planId: number): Promise<SubscriptionResponse> => {
-  const response = await jobApi.post<SubscriptionResponse>('/api/v1/subscriptions/subscribe', {
-    planId,
-  });
-  return response.data;
-};
-
-export const getMySubscription = async (): Promise<SubscriptionResponse> => {
-  const response = await jobApi.get<SubscriptionResponse>('/api/v1/subscriptions/my-subscription');
-  return response.data;
-};
-
-export const cancelSubscription = async (subscriptionId: number): Promise<SubscriptionResponse> => {
-  const response = await jobApi.patch<SubscriptionResponse>(
-    `/api/v1/subscriptions/${subscriptionId}/cancel`
-  );
-  return response.data;
-};
-
-export const checkSubscriptionAccess = async (): Promise<{ hasAccess: boolean; message: string }> => {
-  const response = await jobApi.get<{ hasAccess: boolean; message: string }>(
-    '/api/v1/subscriptions/check-access'
-  );
-  return response.data;
-};
-
-// ============================================
-// MESSAGING
-// ============================================
-
-export interface MessageThreadResponse {
-  threadId: number;
-  jobId: number;
-  jobTitle: string;
-  candidateId: number;
-  candidateName: string;
-  employerId: number;
-  employerName: string;
-  lastMessage: string;
-  lastMessageTime: string;
-  unreadCount: number;
-}
-
-export interface MessageResponse {
-  messageId: number;
-  threadId: number;
-  senderId: number;
-  senderName: string;
-  receiverId: number;
-  messageText: string;
-  sentAt: string;
-  isRead: boolean;
-}
-
-export const getMyThreads = async (page = 0, size = 20): Promise<PaginatedResponse<MessageThreadResponse>> => {
-  const response = await jobApi.get<PaginatedResponse<MessageThreadResponse>>(
-    `/api/v1/messages/my-threads?page=${page}&size=${size}`
-  );
-  return response.data;
-};
-
-export const getThreadMessages = async (
-  threadId: number,
-  page = 0,
-  size = 50
-): Promise<PaginatedResponse<MessageResponse>> => {
-  const response = await jobApi.get<PaginatedResponse<MessageResponse>>(
-    `/api/v1/messages/threads/${threadId}?page=${page}&size=${size}`
-  );
-  return response.data;
-};
-
-export const sendMessage = async (threadId: number, messageText: string): Promise<MessageResponse> => {
-  const response = await jobApi.post<MessageResponse>('/api/v1/messages/send', {
-    threadId,
-    messageText,
-  });
-  return response.data;
-};
-
-export const markMessageAsRead = async (messageId: number): Promise<void> => {
-  await jobApi.patch(`/api/v1/messages/${messageId}/read`);
-};
-
-export const getUnreadCount = async (): Promise<{ count: number }> => {
-  const response = await jobApi.get<{ count: number }>('/api/v1/messages/unread-count');
-  return response.data;
-};
-
-// ============================================
-// NOTIFICATIONS
-// ============================================
-
-export interface NotificationResponse {
-  notificationId: number;
-  userId: number;
-  type: string;
-  title: string;
-  message: string;
-  relatedEntityId: number | null;
-  isRead: boolean;
-  createdAt: string;
-}
-
-export const getMyNotifications = async (
-  page = 0,
-  size = 20
-): Promise<PaginatedResponse<NotificationResponse>> => {
-  const response = await jobApi.get<PaginatedResponse<NotificationResponse>>(
-    `/api/v1/notifications?page=${page}&size=${size}`
-  );
-  return response.data;
-};
-
-export const markNotificationAsRead = async (notificationId: number): Promise<void> => {
-  await jobApi.patch(`/api/v1/notifications/${notificationId}/read`);
-};
-
-export const markAllNotificationsAsRead = async (): Promise<void> => {
-  await jobApi.patch('/api/v1/notifications/read-all');
-};
-
-export const getUnreadNotificationsCount = async (): Promise<{ count: number }> => {
-  const response = await jobApi.get<{ count: number }>('/api/v1/notifications/unread-count');
-  return response.data;
-};
-
-export const deleteNotification = async (notificationId: number): Promise<void> => {
-  await jobApi.delete(`/api/v1/notifications/${notificationId}`);
-};
+// Job alerts, messaging and notifications live in alertService.ts,
+// messagingService.ts and notificationService.ts.

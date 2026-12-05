@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useMemo } from 'react';
-import { useNavigate, Navigate } from 'react-router-dom';
+import { useNavigate, Navigate, Link } from 'react-router-dom';
 import {
   useMySkills,
   useAddSkill,
@@ -28,9 +28,13 @@ import { Badge } from '@/components/ui/badge';
 import { X, Plus, Search } from 'lucide-react';
 import { ProficiencyLevel, type AddSkillRequest } from '@/api/types/openapi';
 import { showToast } from '@/components/Toast';
+import { getApiErrorMessage } from '@/lib/apiClient';
+import { Label } from '@/components/ui/label';
+import { ArrowLeft } from 'lucide-react';
 
 export function SkillsPage() {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const { data: profile, isLoading: profileLoading } = useMyJobseekerProfile();
   const { data: mySkills = [], isLoading: skillsLoading } = useMySkills();
   const { data: skillsCatalog = [], isLoading: catalogLoading } = useSkillsCatalog();
@@ -42,7 +46,27 @@ export function SkillsPage() {
   const [proficiencyLevel, setProficiencyLevel] = useState<ProficiencyLevel>(
     ProficiencyLevel.BEGINNER
   );
-  const [yearsOfExperience, setYearsOfExperience] = useState(0);
+  // Kept as text so an empty box means "not given" while 0 is still a valid answer.
+  const [yearsOfExperience, setYearsOfExperience] = useState('');
+  const [removingId, setRemovingId] = useState<number | null>(null);
+
+  // Derived data must be computed before the early returns below (Rules of Hooks).
+  const categoryById = useMemo(
+    () => new Map(skillsCatalog.map((s: any) => [s.skillId, s.category as string | undefined])),
+    [skillsCatalog]
+  );
+
+  // Get available skills not yet added, filtered by search
+  const filteredSkills = useMemo(() => {
+    const mySkillIds = new Set(mySkills.map((s: any) => s.skillId));
+    const needle = searchTerm.toLowerCase();
+    return skillsCatalog
+      .filter((s: any) => !mySkillIds.has(s.skillId))
+      .filter((skill: any) =>
+        skill.skillName?.toLowerCase().includes(needle) ||
+        skill.category?.toLowerCase().includes(needle)
+      );
+  }, [skillsCatalog, mySkills, searchTerm]);
 
   if (!user) {
     return <Navigate to="/" replace />;
@@ -59,10 +83,10 @@ export function SkillsPage() {
   if (!profile) {
     return (
       <div className="container mx-auto px-4 py-8">
-        <Card className="border-yellow-200 bg-yellow-50">
+        <Card>
           <CardContent className="pt-6">
-            <p className="text-yellow-800">Please create a jobseeker profile first.</p>
-            <Button className="mt-4" onClick={() => window.location.href = '/profile/jobseeker/me'}>
+            <p>Please create a jobseeker profile first.</p>
+            <Button className="mt-4" onClick={() => navigate('/profile/jobseeker/me')}>
               Go to Profile
             </Button>
           </CardContent>
@@ -70,18 +94,6 @@ export function SkillsPage() {
       </div>
     );
   }
-
-  // Get available skills not yet added
-  const mySkillIds = new Set(mySkills.map((s: any) => s.skillId));
-  const availableSkills = skillsCatalog.filter((s: any) => !mySkillIds.has(s.skillId));
-
-  // Filter skills based on search
-  const filteredSkills = useMemo(() => {
-    return availableSkills.filter((skill: any) =>
-      skill.skillName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      skill.category?.toLowerCase().includes(searchTerm.toLowerCase())
-    );
-  }, [availableSkills, searchTerm]);
 
   const handleAddSkill = async () => {
     if (!selectedSkillId) {
@@ -93,23 +105,27 @@ export function SkillsPage() {
       await addSkill.mutateAsync({
         skillId: selectedSkillId,
         proficiencyLevel,
-        yearsOfExperience: yearsOfExperience || undefined,
+        yearsOfExperience: yearsOfExperience === '' ? undefined : Number(yearsOfExperience),
       } as AddSkillRequest);
-      showToast.success('Skill added successfully');
+      showToast.success('Skill added');
       setSelectedSkillId(null);
       setProficiencyLevel(ProficiencyLevel.BEGINNER);
-      setYearsOfExperience(0);
+      setYearsOfExperience('');
     } catch (error) {
-      showToast.error('Failed to add skill');
+      showToast.error(getApiErrorMessage(error, 'Could not add that skill'));
     }
   };
 
-  const handleRemoveSkill = async (skillId: number) => {
+  const handleRemoveSkill = async (skillId: number, name: string) => {
+    if (!window.confirm(`Remove ${name} from your profile?`)) return;
+    setRemovingId(skillId);
     try {
       await removeSkill.mutateAsync(skillId);
-      showToast.success('Skill removed successfully');
+      showToast.success('Skill removed');
     } catch (error) {
-      showToast.error('Failed to remove skill');
+      showToast.error(getApiErrorMessage(error, 'Could not remove that skill'));
+    } finally {
+      setRemovingId(null);
     }
   };
 
@@ -117,10 +133,12 @@ export function SkillsPage() {
     <div className="container mx-auto px-4 py-8 space-y-6">
       {/* Header */}
       <div className="space-y-2">
-        <h1 className="text-3xl font-bold">Skills</h1>
-        <p className="text-gray-600">
-          Add and manage your professional skills. Total: {mySkills.length} skills
-        </p>
+        <Link to="/profile/jobseeker/me" className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground">
+          <ArrowLeft className="mr-1 h-4 w-4" />
+          Back to profile
+        </Link>
+        <h1 className="text-4xl sm:text-[2.75rem] leading-[1.1]">Skills</h1>
+        <p className="text-muted-foreground">Add and manage your professional skills.</p>
       </div>
 
       {/* Add Skill Form */}
@@ -132,8 +150,9 @@ export function SkillsPage() {
         <CardContent className="space-y-4">
           {/* Search */}
           <div className="relative">
-            <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
+            <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
             <Input
+              aria-label="Search skills"
               placeholder="Search skills by name or category..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
@@ -142,15 +161,17 @@ export function SkillsPage() {
           </div>
 
           {/* Skill Selection */}
-          {filteredSkills.length > 0 && (
+          {/* Always shown: hiding it on "no matches" also hid the skill you'd already chosen. */}
+          {(
             <div>
-              <label className="block text-sm font-medium mb-2">Select Skill</label>
+              <Label htmlFor="skill-select" className="mb-2 block">Skill</Label>
               <Select
                 value={selectedSkillId?.toString() || ''}
                 onValueChange={(value) => setSelectedSkillId(parseInt(value))}
+                disabled={filteredSkills.length === 0 && !selectedSkillId}
               >
-                <SelectTrigger>
-                  <SelectValue placeholder="Choose a skill..." />
+                <SelectTrigger id="skill-select">
+                  <SelectValue placeholder={filteredSkills.length ? 'Choose a skill...' : 'No skills match your search'} />
                 </SelectTrigger>
                 <SelectContent>
                   {filteredSkills.map((skill: any) => (
@@ -158,7 +179,7 @@ export function SkillsPage() {
                       <div>
                         <span>{skill.skillName}</span>
                         {skill.category && (
-                          <span className="text-xs text-gray-500 ml-2">({skill.category})</span>
+                          <span className="text-xs text-muted-foreground ml-2">({skill.category})</span>
                         )}
                       </div>
                     </SelectItem>
@@ -171,12 +192,12 @@ export function SkillsPage() {
           {/* Proficiency Level */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium mb-2">Proficiency Level</label>
+              <Label htmlFor="skill-level" className="mb-2 block">Proficiency</Label>
               <Select
                 value={proficiencyLevel}
                 onValueChange={(value) => setProficiencyLevel(value as ProficiencyLevel)}
               >
-                <SelectTrigger>
+                <SelectTrigger id="skill-level">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -191,14 +212,15 @@ export function SkillsPage() {
 
             {/* Years of Experience */}
             <div>
-              <label className="block text-sm font-medium mb-2">Years of Experience</label>
+              <Label htmlFor="skill-years" className="mb-2 block">Years of experience</Label>
               <Input
+                id="skill-years"
                 type="number"
                 min="0"
                 max="70"
                 value={yearsOfExperience}
-                onChange={(e) => setYearsOfExperience(parseInt(e.target.value) || 0)}
-                placeholder="0"
+                onChange={(e) => setYearsOfExperience(e.target.value)}
+                placeholder="Optional"
               />
             </div>
           </div>
@@ -213,8 +235,9 @@ export function SkillsPage() {
           </Button>
 
           {filteredSkills.length === 0 && searchTerm && (
-            <p className="text-center text-gray-600 py-4">
-              No skills found. Try a different search term.
+            <p className="text-center text-muted-foreground py-2">
+              No skills match “{searchTerm}”.{' '}
+              <button className="underline" onClick={() => setSearchTerm('')}>Clear search</button>
             </p>
           )}
         </CardContent>
@@ -227,7 +250,7 @@ export function SkillsPage() {
         {mySkills.length === 0 ? (
           <Card>
             <CardContent className="pt-6">
-              <p className="text-gray-600 text-center">No skills added yet. Start by adding one!</p>
+              <p className="text-muted-foreground text-center">No skills added yet. Start by adding one!</p>
             </CardContent>
           </Card>
         ) : (
@@ -237,29 +260,29 @@ export function SkillsPage() {
                 <CardContent className="pt-6">
                   <div className="flex justify-between items-start">
                     <div className="flex-1">
-                      <h3 className="font-semibold text-lg">{skill.skill?.skillName}</h3>
-                      {skill.skill?.category && (
-                        <p className="text-sm text-gray-600">{skill.skill.category}</p>
+                      <h3 className="font-semibold text-lg">{skill.skillName}</h3>
+                      {categoryById.get(skill.skillId) && (
+                        <p className="text-sm text-muted-foreground">{categoryById.get(skill.skillId)}</p>
                       )}
                       <div className="mt-3 space-y-2">
                         <div>
-                          <p className="text-xs text-gray-600">Proficiency</p>
+                          <p className="text-xs text-muted-foreground">Proficiency</p>
                           <Badge variant="secondary" className="mt-1">
                             {skill.proficiencyLevel.charAt(0) +
                               skill.proficiencyLevel.slice(1).toLowerCase()}
                           </Badge>
                         </div>
-                        {skill.yearsOfExperience !== undefined && (
+                        {skill.yearsOfExperience != null && (
                           <div>
-                            <p className="text-xs text-gray-600">
+                            <p className="text-xs text-muted-foreground">
                               {skill.yearsOfExperience} year{skill.yearsOfExperience !== 1 ? 's' : ''}{' '}
                               experience
                             </p>
                           </div>
                         )}
-                        {skill.endorsements !== undefined && (
+                        {skill.endorsements != null && (
                           <div>
-                            <p className="text-xs text-gray-600">{skill.endorsements} endorsements</p>
+                            <p className="text-xs text-muted-foreground">{skill.endorsements} endorsements</p>
                           </div>
                         )}
                       </div>
@@ -267,8 +290,10 @@ export function SkillsPage() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => handleRemoveSkill(skill.skillId)}
-                      className="text-red-600 hover:text-red-700"
+                      onClick={() => handleRemoveSkill(skill.skillId, skill.skillName)}
+                      disabled={removingId === skill.skillId}
+                      className="text-destructive"
+                      aria-label={`Remove ${skill.skillName}`}
                     >
                       <X className="h-4 w-4" />
                     </Button>
@@ -284,19 +309,27 @@ export function SkillsPage() {
       {skillsCatalog.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle>Available Skills Categories</CardTitle>
+            <CardTitle>Browse by category</CardTitle>
+            <CardDescription>Pick a category to filter the skill list above.</CardDescription>
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {Array.from(
                 new Set(skillsCatalog.map((s: any) => s.category))
               ).map((category) => (
-                <div key={category}>
-                  <Badge variant="outline">{category || 'Other'}</Badge>
-                  <p className="text-sm text-gray-600 mt-1">
+                <button
+                  key={category}
+                  className="text-left"
+                  onClick={() => {
+                    setSearchTerm(category || '');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                >
+                  <Badge variant={searchTerm === category ? 'default' : 'outline'}>{category || 'Other'}</Badge>
+                  <p className="text-sm text-muted-foreground mt-1">
                     {skillsCatalog.filter((s: any) => s.category === category).length} skills
                   </p>
-                </div>
+                </button>
               ))}
             </div>
           </CardContent>

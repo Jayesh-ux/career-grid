@@ -20,6 +20,9 @@ export const Pagination: React.FC<PaginationProps> = ({
   onPageChange,
   isLoading = false,
 }) => {
+  // Nothing to page through (this used to render "Page 1 of 0" on empty lists).
+  if (totalPages <= 1) return null;
+
   return (
     <div className="flex items-center justify-between gap-2">
       <Button

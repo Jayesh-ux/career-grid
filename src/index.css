@@ -2,69 +2,77 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Definition of the design system. All colors, gradients, fonts, etc should be defined here. 
-All colors MUST be HSL.
-*/
+/*
+ * CareerGrid design system: "editorial".
+ *
+ * Warm paper, ink type, one vermilion accent. Serif display (Fraunces) over a
+ * clean grotesk (Instrument Sans), with a mono (IBM Plex Mono) for figures,
+ * index numbers and labels. Surfaces are separated by hairline rules rather
+ * than shadows or glows. All colours are HSL channel triplets.
+ *
+ * Contrast (WCAG): ink on paper 16.4:1, muted text on paper 5.3:1, vermilion
+ * on paper 5.6:1 and on its own 12% tint 5.1:1, white on vermilion 6.1:1.
+ */
 
 @layer base {
   :root {
-    /* Job Platform Dark Blue/Teal Theme Design System */
-    --background: 215 28% 9%;
-    --foreground: 210 40% 98%;
+    --background: 38 35% 94%;        /* paper  #F5F1EA */
+    --foreground: 34 19% 7%;         /* ink    #16130F */
 
-    --card: 215 28% 11%;
-    --card-foreground: 210 40% 98%;
+    --card: 40 60% 98%;              /* sheet  #FDFBF7 */
+    --card-foreground: 34 19% 7%;
 
-    --popover: 215 28% 13%;
-    --popover-foreground: 210 40% 98%;
+    --popover: 40 60% 98%;
+    --popover-foreground: 34 19% 7%;
 
-    --primary: 190 95% 68%;
-    --primary-foreground: 215 28% 9%;
+    --primary: 10 74% 40%;           /* vermilion #B0331A */
+    --primary-foreground: 0 0% 100%;
 
-    --secondary: 215 28% 16%;
-    --secondary-foreground: 210 40% 98%;
+    --secondary: 38 31% 88%;         /* chip   #EAE3D7 */
+    --secondary-foreground: 34 19% 7%;
 
-    --muted: 215 28% 13%;
-    --muted-foreground: 215 20.2% 65.1%;
+    --muted: 39 30% 91%;             /* wash   #EFEAE1 */
+    --muted-foreground: 33 9% 38%;   /* graphite #6A6258 */
 
-    --accent: 170 70% 55%;
-    --accent-foreground: 210 40% 98%;
+    /* shadcn uses "accent" for hover surfaces, so it stays a quiet paper tone. */
+    --accent: 38 31% 88%;
+    --accent-foreground: 34 19% 7%;
 
-    --success: 140 60% 55%;
-    --success-foreground: 215 28% 9%;
+    --success: 143 40% 30%;          /* #2E6B45 */
+    --success-foreground: 0 0% 100%;
 
-    --warning: 35 90% 60%;
-    --warning-foreground: 215 28% 9%;
+    --warning: 38 100% 28%;          /* #8F5B00 */
+    --warning-foreground: 0 0% 100%;
 
-    --destructive: 0 70% 60%;
-    --destructive-foreground: 210 40% 98%;
+    --destructive: 3 71% 41%;        /* #B3261E */
+    --destructive-foreground: 0 0% 100%;
 
-    --border: 215 28% 22%;
-    --input: 215 28% 16%;
-    --ring: 190 95% 68%;
+    --border: 37 25% 82%;            /* rule   #DCD3C5 */
+    --input: 37 21% 76%;
+    --ring: 10 74% 40%;
 
-    --radius: 0.75rem;
+    --ink: 34 19% 7%;
+    --ink-soft: 33 12% 15%;
+    --paper-deep: 39 31% 87%;
 
-    /* Job Platform Specific Colors */
-    --job-card: 215 28% 13%;
-    --job-card-hover: 215 28% 16%;
-    --company-accent: 200 70% 55%;
-    --salary-highlight: 140 60% 55%;
-    --urgent-badge: 15 90% 65%;
-    
-    /* Gradients */
-    --gradient-primary: linear-gradient(135deg, hsl(190 95% 68%), hsl(170 70% 55%));
-    --gradient-secondary: linear-gradient(135deg, hsl(215 28% 16%), hsl(215 28% 22%));
-    --gradient-hero: linear-gradient(135deg, hsl(215 28% 9%) 0%, hsl(215 30% 12%) 50%, hsl(215 32% 15%) 100%);
-    
-    /* Shadows */
-    --shadow-card: 0 4px 20px -4px hsl(190 95% 68% / 0.1);
-    --shadow-card-hover: 0 8px 30px -6px hsl(190 95% 68% / 0.2);
-    --shadow-button: 0 4px 15px -3px hsl(190 95% 68% / 0.3);
-    
-    /* Animation */
-    --transition-smooth: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    --transition-bounce: all 0.3s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+    --radius: 0.375rem;
+
+    /* Legacy tokens still referenced by a few components, mapped onto the palette. */
+    --job-card: 40 60% 98%;
+    --job-card-hover: 40 45% 96%;
+    --company-accent: 34 19% 7%;
+    --salary-highlight: 143 40% 30%;
+    --urgent-badge: 10 74% 40%;
+
+    --gradient-primary: linear-gradient(hsl(var(--primary)), hsl(var(--primary)));
+    --gradient-secondary: linear-gradient(hsl(var(--muted)), hsl(var(--muted)));
+    --gradient-hero: none;
+
+    --shadow-card: 0 1px 0 hsl(var(--border));
+    --shadow-card-hover: 0 1px 0 hsl(var(--foreground) / 0.25);
+    --shadow-button: none;
+
+    --transition-smooth: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
   }
 }
 
@@ -73,171 +81,132 @@ All colors MUST be HSL.
     @apply border-border;
   }
 
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
   body {
     @apply bg-background text-foreground font-sans antialiased;
-    background: hsl(var(--background));
-    background-image: var(--gradient-hero);
-    background-attachment: fixed;
+    font-feature-settings: "ss01", "cv11";
+    /* A faint paper grain; pure CSS, no image request. */
+    background-image:
+      radial-gradient(hsl(var(--foreground) / 0.035) 1px, transparent 1px);
+    background-size: 3px 3px;
   }
 
-  /* Scrollbar Styling */
+  h1, h2, h3 {
+    @apply font-display tracking-tight;
+    font-variation-settings: "opsz" 96, "SOFT" 30;
+    font-weight: 500;
+  }
+
+  ::selection {
+    background: hsl(var(--primary) / 0.18);
+  }
+
+  a {
+    text-underline-offset: 3px;
+  }
+
+  :focus-visible {
+    outline-color: hsl(var(--ring));
+  }
+
   ::-webkit-scrollbar {
-    width: 8px;
+    width: 10px;
+    height: 10px;
   }
-
   ::-webkit-scrollbar-track {
-    background: hsl(var(--muted));
+    background: hsl(var(--background));
   }
-
   ::-webkit-scrollbar-thumb {
-    background: hsl(var(--primary));
-    border-radius: 4px;
+    background: hsl(var(--input));
+    border: 3px solid hsl(var(--background));
+    border-radius: 999px;
   }
-
   ::-webkit-scrollbar-thumb:hover {
-    background: hsl(var(--accent));
+    background: hsl(var(--muted-foreground));
   }
-}
 
-/* Black / Dark theme overrides (applies when the `dark` class is present on <html> or <body>) */
-@layer base {
-  .dark {
-    --background: 0 0% 3%;
-    --foreground: 0 0% 100%;
-
-    --card: 0 0% 6%;
-    --card-foreground: 0 0% 100%;
-
-    --popover: 0 0% 8%;
-    --popover-foreground: 0 0% 100%;
-
-    --primary: 195 100% 45%;
-    --primary-foreground: 0 0% 8%;
-
-    --secondary: 0 0% 10%;
-    --secondary-foreground: 0 0% 100%;
-
-    --muted: 0 0% 12%;
-    --muted-foreground: 0 0% 60%;
-
-    --accent: 170 70% 45%;
-    --accent-foreground: 0 0% 100%;
-
-    --success: 140 60% 45%;
-    --success-foreground: 0 0% 6%;
-
-    --warning: 35 90% 55%;
-    --warning-foreground: 0 0% 6%;
-
-    --destructive: 0 70% 55%;
-    --destructive-foreground: 0 0% 100%;
-
-    --border: 0 0% 14%;
-    --input: 0 0% 10%;
-    --ring: 195 100% 45%;
-
-    --job-card: 0 0% 6%;
-    --job-card-hover: 0 0% 8%;
-    --company-accent: 200 70% 45%;
-    --salary-highlight: 140 60% 45%;
-    --urgent-badge: 15 90% 55%;
-
-    --gradient-primary: linear-gradient(135deg, hsl(195 100% 45%), hsl(170 70% 45%));
-    --gradient-secondary: linear-gradient(135deg, hsl(0 0% 8%), hsl(0 0% 5%));
-    --gradient-hero: linear-gradient(135deg, hsl(0 0% 3%) 0%, hsl(0 0% 2%) 50%, hsl(0 0% 1%) 100%);
-
-    --shadow-card: 0 8px 30px -8px hsl(0 0% 0% / 0.7);
-    --shadow-card-hover: 0 12px 40px -10px hsl(0 0% 0% / 0.8);
-    --shadow-button: 0 6px 20px -6px hsl(0 0% 0% / 0.7);
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 }
 
 @layer components {
-  /* Glass morphism effect */
+  /* Small caps-style section label: "— Latest roles" */
+  .eyebrow {
+    @apply font-mono text-[0.7rem] uppercase tracking-[0.18em] text-muted-foreground;
+  }
+
+  /* Italic serif emphasis inside headlines, in the accent colour. */
+  .accent-italic {
+    @apply font-display italic text-primary;
+    font-variation-settings: "opsz" 144, "SOFT" 100, "WONK" 1;
+  }
+
+  /* Thick top rule used to open a section, like a newspaper column. */
+  .rule-top {
+    @apply border-t-2 border-foreground;
+  }
+
+  /* Numbers that line up in lists and tables. */
+  .figure {
+    @apply font-mono tabular-nums;
+  }
+
+  /* An underline that draws in on hover, for text links. */
+  .link-draw {
+    background-image: linear-gradient(currentColor, currentColor);
+    background-size: 0% 1px;
+    background-position: 0 100%;
+    background-repeat: no-repeat;
+    transition: background-size 0.25s ease;
+  }
+  .link-draw:hover,
+  .group:hover .link-draw {
+    background-size: 100% 1px;
+  }
+
+  /* ---- Legacy helpers from the previous theme, restyled so leftovers stay on-brand ---- */
   .glass {
-    @apply backdrop-blur-xl bg-white/5 border border-white/10;
+    @apply bg-card border border-border;
   }
-
-  /* Gradient text */
   .gradient-text {
-    @apply bg-gradient-to-r from-primary via-accent to-primary bg-clip-text text-transparent;
+    @apply accent-italic;
   }
-
-  /* Job card hover effect */
   .job-card {
-    @apply transition-all duration-300 hover:shadow-card-hover hover:scale-105 hover:-translate-y-1;
+    @apply transition-colors duration-200;
   }
-
-  /* Button glow effect */
-  .btn-glow {
-    @apply relative overflow-hidden;
-  }
-
-  .btn-glow::before {
-    content: '';
-    @apply absolute inset-0 bg-gradient-to-r from-primary/0 via-primary/20 to-primary/0;
-    @apply translate-x-[-100%] transition-transform duration-700;
-  }
-
-  .btn-glow:hover::before {
-    @apply translate-x-[100%];
-  }
-
-  /* Floating animation */
-  .floating {
-    animation: floating 3s ease-in-out infinite;
-  }
-
-  @keyframes floating {
-    0%, 100% { transform: translateY(0px); }
-    50% { transform: translateY(-10px); }
-  }
-
-  /* Pulse glow animation */
+  .btn-glow,
+  .floating,
   .pulse-glow {
-    animation: pulseGlow 2s infinite;
   }
-
-  @keyframes pulseGlow {
-    0%, 100% { box-shadow: 0 0 20px hsl(var(--primary) / 0.3); }
-    50% { box-shadow: 0 0 40px hsl(var(--primary) / 0.6); }
-  }
-
-  /* Bounce in animation */
-  .bounce-in {
-    animation: bounce-in 0.6s ease-out forwards;
-  }
-
-  @keyframes bounce-in {
-    0% {
-      transform: scale(0.3);
-      opacity: 0;
-    }
-    50% {
-      transform: scale(1.05);
-    }
-    70% {
-      transform: scale(0.9);
-    }
-    100% {
-      transform: scale(1);
-      opacity: 1;
-    }
-  }
-
-  /* Slide up animation */
+  .bounce-in,
   .slide-in-up {
-    animation: slide-in-up 0.8s ease-out forwards;
+    animation: rise-in 0.5s ease-out both;
   }
+  @keyframes rise-in {
+    from { transform: translateY(8px); opacity: 0; }
+    to { transform: translateY(0); opacity: 1; }
+  }
+}
 
-  @keyframes slide-in-up {
-    from {
-      transform: translateY(100%);
-      opacity: 0;
-    }
-    to {
-      transform: translateY(0);
-      opacity: 1;
-    }
-  }
+/* ---- Data-viz tokens (charts in admin & company insights) ----
+   Categorical slots in fixed order, validated for CVD separation and contrast
+   against the card surface #FDFBF7. Charts reference roles, never raw hex. */
+.viz-root {
+  --viz-series-1: #2a78d6;
+  --viz-series-2: #eb6834;
+  --viz-series-3: #1baf7a;
+  --viz-series-4: #eda100;
+  --viz-series-5: #e87ba4;
+  --viz-grid: #e6dfd3;
+  --viz-axis: #6a6258;
+  --viz-baseline: #cfc5b5;
+  --viz-surface: hsl(var(--card));
 }

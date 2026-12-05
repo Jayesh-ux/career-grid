@@ -14,20 +14,21 @@ import type {
   AddEducationRequest,
   UpdateWorkExperienceRequest,
   UpdateEducationRequest,
-} from '@/lib/api';
+} from '@/lib/services/profileService';
 import {
   JobseekerProfileApi,
   WorkExperienceApi,
   EducationApi,
-} from '@/lib/api';
+} from '@/lib/services/profileService';
 
 /**
  * Hook: Get my jobseeker profile.
  */
-export function useMyJobseekerProfile() {
+export function useMyJobseekerProfile(options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: ['my-jobseeker-profile'],
     queryFn: () => JobseekerProfileApi.getMe(),
+    enabled: options.enabled ?? true,
   });
 }
 
@@ -206,10 +207,12 @@ export function useAddEducation() {
 /**
  * Hook: Update education.
  */
-export function useUpdateEducation(educationId: number) {
+export function useUpdateEducation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (data: UpdateEducationRequest) =>
+    // The id is supplied per-call, not when the hook is created, so one instance
+    // can serve every row in the list.
+    mutationFn: ({ educationId, data }: { educationId: number; data: UpdateEducationRequest }) =>
       EducationApi.update(educationId, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['my-education'] });

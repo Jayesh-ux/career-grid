@@ -1,31 +1,39 @@
-import { Heart, MapPin, Clock, DollarSign, Building2, Users } from "lucide-react";
+import { Bookmark, MapPin, Clock, BadgeCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useJobs } from "@/context/JobContext";
 import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
 import { useState } from "react";
 
+/**
+ * Normalised shape the card renders. Declared once so the "job object" and
+ * "individual props" call styles collapse to a single type instead of a union
+ * (a union made every optional field inaccessible).
+ */
+export interface JobCardJob {
+  id?: string | number;
+  jobId?: number | string;
+  title: string;
+  company: string;
+  location: string;
+  type: string;
+  experience?: string;
+  salary: string | number;
+  description: string;
+  posted: string;
+  urgent?: boolean;
+  remote?: boolean;
+  companyLogo?: string;
+  /** The posting recruiter was accepted into their company by its admin. */
+  employerVerified?: boolean | null;
+  skills: string[];
+  applied?: boolean;
+}
+
 interface JobCardProps {
-  job?: {
-    id?: string;
-    jobId?: number;
-    title: string;
-    company: string;
-    location: string;
-    type: string;
-    experience?: string;
-    salary: string | number;
-    description: string;
-    posted: string;
-    urgent?: boolean;
-    remote?: boolean;
-    companyLogo?: string;
-    skills: string[];
-    applied?: boolean;
-  };
+  job?: JobCardJob;
   // Alternative props for public jobs
   jobId?: string | number;
   title?: string;
@@ -42,14 +50,15 @@ interface JobCardProps {
 
 export default function JobCard(props: JobCardProps) {
   const navigate = useNavigate();
-  const { token } = useAuth();
-  const { saveJob, unsaveJob } = useJobs();
-  const [saved, setSaved] = useState(false);
+  const location = useLocation();
+  const { token, user } = useAuth();
+  const isEmployer = user?.userType === "EMPLOYER";
+  const { saveJob, unsaveJob, savedJobs } = useJobs();
   const [saving, setSaving] = useState(false);
   const [applying, setApplying] = useState(false);
 
   // Support both job object and individual props
-  const job = props.job || {
+  const job: JobCardJob = props.job || {
     jobId: props.jobId,
     title: props.title || '',
     company: props.company || '',
@@ -62,7 +71,10 @@ export default function JobCard(props: JobCardProps) {
     remote: props.remote,
   };
 
-  const jobId = job.jobId || parseInt(job.id || "0");
+  const jobId = Number(job.jobId ?? job.id ?? 0);
+  // Saved state comes from the context; a local flag started as "not saved" on every
+  // mount, so saved jobs showed an empty heart and re-saving them failed.
+  const saved = savedJobs.some((entry) => entry.jobId === jobId);
   const isPublicJob = props.isPublic || !token;
 
   const handleSaveJob = async (e: React.MouseEvent) => {
@@ -70,7 +82,7 @@ export default function JobCard(props: JobCardProps) {
     
     if (!token) {
       toast.error("Please login to save jobs");
-      navigate('/auth');
+      navigate('/auth', { state: { from: location } });
       return;
     }
 
@@ -78,11 +90,9 @@ export default function JobCard(props: JobCardProps) {
       setSaving(true);
       if (saved) {
         await unsaveJob(jobId);
-        setSaved(false);
         toast.success("Job removed from saved");
       } else {
         await saveJob(jobId);
-        setSaved(true);
         toast.success("Job saved successfully");
       }
     } catch (error) {
@@ -102,7 +112,8 @@ export default function JobCard(props: JobCardProps) {
     
     if (!token) {
       toast.error("Please login to apply");
-      navigate('/auth');
+      // Come back to the job with the apply dialog open.
+      navigate('/auth', { state: { from: { pathname: `/job/${jobId}`, search: '?apply=true' } } });
       return;
     }
     
@@ -111,117 +122,81 @@ export default function JobCard(props: JobCardProps) {
   };
 
   return (
-    <Card 
-      className="job-card bg-job-card border-border/50 hover:border-primary/30 group cursor-pointer"
+    <article
+      className="group relative flex h-full flex-col rounded-lg border border-border bg-card p-5 sm:p-6 transition-colors hover:border-foreground/60 cursor-pointer"
       onClick={() => navigate(`/job/${jobId}`)}
     >
-      <CardContent className="p-6">
-        <div className="flex items-start justify-between mb-4">
-          <div className="flex items-center space-x-3">
-            <div className="w-12 h-12 rounded-lg bg-gradient-secondary flex items-center justify-center">
-              <Building2 className="h-6 w-6 text-company-accent" />
-            </div>
-            <div>
-              <h3 className="font-semibold text-lg text-foreground group-hover:text-primary transition-colors">
-                {job.title}
-              </h3>
-              <p className="text-muted-foreground text-sm">{job.company}</p>
-            </div>
-          </div>
-          
-          <div className="flex items-center space-x-2">
-            {job.urgent && (
-              <Badge className="bg-urgent-badge text-urgent-badge-foreground">
-                Urgent
-              </Badge>
-            )}
-            <Button 
-              variant="ghost" 
-              size="sm" 
-              className="opacity-0 group-hover:opacity-100 transition-opacity"
+      <div className="flex items-start justify-between gap-4">
+        <p className="eyebrow flex min-w-0 items-center gap-1.5">
+          <span className="truncate">{job.company}</span>
+          {job.employerVerified && (
+            /* The company administrator confirmed this recruiter works there. */
+            <span title={`Recruiter confirmed by ${job.company}`} aria-label="Verified recruiter" className="inline-flex">
+              <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-success" />
+            </span>
+          )}
+        </p>
+        <div className="-mr-2 -mt-2 flex items-center gap-1">
+          {job.urgent && <Badge variant="accent">Urgent</Badge>}
+          {!isEmployer && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-9 w-9"
               onClick={handleSaveJob}
               disabled={saving}
+              aria-label={saved ? "Remove from saved jobs" : "Save job"}
+              title={saved ? "Remove from saved jobs" : "Save job"}
             >
-              <Heart className={`h-4 w-4 ${saved ? 'fill-red-500 text-red-500' : ''}`} />
+              <Bookmark className={`h-4 w-4 ${saved ? "fill-primary text-primary" : ""}`} />
             </Button>
-          </div>
-        </div>
-
-        <div className="space-y-3 mb-4">
-          <div className="flex items-center space-x-4 text-sm text-muted-foreground">
-            <div className="flex items-center space-x-1">
-              <MapPin className="h-4 w-4" />
-              <span>{job.location}</span>
-              {job.remote && (
-                <Badge variant="secondary" className="ml-2 text-xs">
-                  Remote
-                </Badge>
-              )}
-            </div>
-            <div className="flex items-center space-x-1">
-              <Users className="h-4 w-4" />
-              <span>{job.experience}</span>
-            </div>
-          </div>
-          
-          <div className="flex items-center space-x-4 text-sm">
-            <div className="flex items-center space-x-1 text-salary-highlight">
-              <DollarSign className="h-4 w-4" />
-              <span className="font-medium">{job.salary}</span>
-            </div>
-            <Badge variant="outline" className="text-xs">
-              {job.type}
-            </Badge>
-          </div>
-        </div>
-
-        <p className="text-sm text-muted-foreground mb-4 line-clamp-2">
-          {job.description}
-        </p>
-
-        <div className="flex flex-wrap gap-2 mb-4">
-          {job.skills.slice(0, 3).map((skill, index) => (
-            <Badge 
-              key={index}
-              variant="secondary" 
-              className="text-xs bg-primary/10 text-primary hover:bg-primary/20"
-            >
-              {skill}
-            </Badge>
-          ))}
-          {job.skills.length > 3 && (
-            <Badge variant="secondary" className="text-xs">
-              +{job.skills.length - 3} more
-            </Badge>
           )}
         </div>
+      </div>
 
-        <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-1 text-xs text-muted-foreground">
-            <Clock className="h-3 w-3" />
-            <span>{job.posted}</span>
+      <h3 className="mt-2 text-2xl leading-snug">
+        <span className="link-draw">{job.title}</span>
+      </h3>
+
+      <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+        <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5" aria-hidden="true" />{job.location}</span>
+        {job.remote && <><span aria-hidden="true">·</span><span>Remote</span></>}
+        {job.type && <><span aria-hidden="true">·</span><span>{job.type}</span></>}
+        {job.experience && <><span aria-hidden="true">·</span><span>{job.experience}</span></>}
+      </p>
+
+      {job.description && (
+        <p className="mt-4 text-sm leading-relaxed text-muted-foreground line-clamp-2">{job.description}</p>
+      )}
+
+      {job.skills.length > 0 && (
+        <p className="mt-4 text-sm">
+          {job.skills.slice(0, 4).join(" / ")}
+          {job.skills.length > 4 && <span className="text-muted-foreground"> +{job.skills.length - 4}</span>}
+        </p>
+      )}
+
+      <div className="mt-auto pt-5">
+        <div className="flex items-end justify-between gap-4 border-t border-border pt-4">
+          <div>
+            <p className="figure text-[0.95rem] text-foreground">{job.salary}</p>
+            <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+              <Clock className="h-3 w-3" aria-hidden="true" />
+              {job.posted}
+            </p>
           </div>
-          
-          <div className="flex space-x-2">
-            <Button 
-              variant="outline" 
-              size="sm" 
-              className="hover:bg-primary/10 hover:text-primary hover:border-primary/30"
-              onClick={handleViewDetails}
-            >
-              View Details
+          <div className="flex gap-2">
+            <Button variant="ghost" size="sm" onClick={handleViewDetails} className="hidden sm:inline-flex">
+              Details
             </Button>
-            <Button 
-              size="sm" 
-              className="bg-gradient-primary hover:shadow-button btn-glow"
-              onClick={handleApply}
-              disabled={job.applied}
-            >
-              {job.applied ? 'Already Applied' : 'Apply Now'}
-            </Button>
+            {!isEmployer && (
+              <Button size="sm" onClick={handleApply} disabled={job.applied}>
+                {job.applied ? "Applied" : "Apply"}
+              </Button>
+            )}
           </div>
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </article>
   );
 }

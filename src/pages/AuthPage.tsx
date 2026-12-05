@@ -1,30 +1,33 @@
-import { useState } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { getInviteInfo, type InviteInfo } from '@/lib/services/talentService';
+import { useNavigate, useLocation, Navigate, Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Logo } from '@/components/brand/Logo';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import  OtpModal  from '@/components/auth/OtpModal';
 import { ForgotPasswordModal } from '@/components/auth/ForgotPasswordModal';
 import { showToast } from '@/components/Toast';
-import { Briefcase, User, Mail, Lock, Phone, Loader2 } from 'lucide-react';
+import { Briefcase, User, Mail, Lock, Phone, Loader2, ArrowLeft } from 'lucide-react';
 
 type UserType = 'JOBSEEKER' | 'EMPLOYER';
 
 interface LocationState {
-  from?: { pathname: string };
+  from?: { pathname: string; search?: string };
 }
 
 export default function AuthPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { initiateLogin, initiateRegister, verifyOtp, isLoading } = useAuth();
+  const { initiateLogin, initiateRegister, verifyOtp, resendOtp, isLoading, isAuthenticated } = useAuth();
 
   // Form states
-  const [activeTab, setActiveTab] = useState<'login' | 'register'>('login');
+  const [searchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState<'login' | 'register'>(
+    searchParams.get('tab') === 'register' ? 'register' : 'login'
+  );
 
   // Login form
   const [loginEmail, setLoginEmail] = useState('');
@@ -38,21 +41,48 @@ export default function AuthPage() {
   const [registerPhone, setRegisterPhone] = useState('');
   const [registerUserType, setRegisterUserType] = useState<UserType>('JOBSEEKER');
 
+  // Arriving from a talent-pool invite: pre-fill the name and the invited email, as a jobseeker.
+  const inviteToken = searchParams.get('invite');
+  const [invite, setInvite] = useState<InviteInfo | null>(null);
+  useEffect(() => {
+    if (!inviteToken) return;
+    getInviteInfo(inviteToken)
+      .then((info) => {
+        setInvite(info);
+        setRegisterName((n) => n || info.fullName || '');
+        setRegisterEmail((e) => e || info.email);
+        setLoginEmail((e) => e || info.email);
+        setRegisterUserType('JOBSEEKER');
+      })
+      .catch(() => setInvite(null));
+  }, [inviteToken]);
+
+  const [showPassword, setShowPassword] = useState(false);
+  const passwordType = showPassword ? 'text' : 'password';
+  const showPasswordToggle = (
+    <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
+      <input type="checkbox" checked={showPassword} onChange={(e) => setShowPassword(e.target.checked)} />
+      Show password
+    </label>
+  );
+
   // OTP Modal states
   const [showOtpModal, setShowOtpModal] = useState(false);
-  const [otpPhone, setOtpPhone] = useState('');
+  const [otpEmail, setOtpEmail] = useState('');
   const [otpPurpose, setOtpPurpose] = useState<'login' | 'registration'>('login');
 
   // Forgot Password Modal
   const [showForgotPassword, setShowForgotPassword] = useState(false);
 
   // Get redirect path
-  const from = (location.state as LocationState)?.from?.pathname || '/dashboard';
+  // Where to go after signing in: the page that sent the user here (with its query,
+  // e.g. /job/5?apply=true), otherwise the dashboard.
+  const fromState = (location.state as LocationState)?.from;
+  const from = fromState?.pathname ? `${fromState.pathname}${fromState.search ?? ''}` : '/dashboard';
 
   // Handle successful authentication
   const handleAuthSuccess = () => {
     setShowOtpModal(false);
-    showToast.success('Authentication successful!');
     navigate(from, { replace: true });
   };
 
@@ -66,13 +96,19 @@ export default function AuthPage() {
     }
 
     try {
-      const phone = await initiateLogin(loginEmail, loginPassword);
-      setOtpPhone(phone);
+      const result = await initiateLogin(loginEmail, loginPassword);
+
+      // The server may skip the OTP entirely (dev mode) — then we are already in.
+      if (!result.otpRequired) {
+        handleAuthSuccess();
+        return;
+      }
+
+      setOtpEmail(result.email);
       setOtpPurpose('login');
       setShowOtpModal(true);
-      showToast.success('OTP sent to your registered phone');
-    } catch (error: any) {
-      showToast.error(error.response?.data?.message || 'Login failed');
+    } catch {
+      // AuthContext has already surfaced the error.
     }
   };
 
@@ -104,47 +140,93 @@ export default function AuthPage() {
     }
 
     try {
-      await initiateRegister({
+      const result = await initiateRegister({
         name: registerName,
         email: registerEmail,
         password: registerPassword,
         phone: registerPhone,
         userType: registerUserType,
       });
-      setOtpPhone(registerPhone);
+
+      if (!result.otpRequired) {
+        handleAuthSuccess();
+        return;
+      }
+
+      setOtpEmail(result.email);
       setOtpPurpose('registration');
       setShowOtpModal(true);
-      showToast.success('OTP sent to your phone. Please verify to complete registration.');
-    } catch (error: any) {
-      showToast.error(error.response?.data?.message || 'Registration failed');
+    } catch {
+      // AuthContext has already surfaced the error.
     }
   };
 
   // OTP verification handler
   const handleVerifyOtp = async (otp: string) => {
     try {
-      await verifyOtp(otpPhone, otp, otpPurpose);
+      await verifyOtp(otpEmail, otp, otpPurpose);
       handleAuthSuccess();
     } catch (error: any) {
       throw error; // Re-throw to let OtpModal handle the error display
     }
   };
 
+  // Already signed in (e.g. opened /auth from a bookmark): no need for the forms.
+  if (isAuthenticated && !showOtpModal) {
+    return <Navigate to={from} replace />;
+  }
+
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-background to-muted p-4">
-      <Card className="w-full max-w-md">
-        <CardHeader className="text-center">
-          <CardTitle className="text-2xl font-bold">Welcome to CareerGrid</CardTitle>
-          <CardDescription>
+    <div className="min-h-screen grid lg:grid-cols-2">
+      {/* Ink panel: brand and a line of copy. Hidden on small screens. */}
+      <aside className="relative hidden lg:flex flex-col justify-between bg-foreground text-background p-12 xl:p-16">
+        <Link to="/" aria-label="CareerGrid home" className="text-background">
+          <Logo className="text-background" />
+        </Link>
+        <div>
+          <p className="font-mono text-[0.7rem] uppercase tracking-[0.18em] text-background/60 mb-6">
+            {activeTab === 'login' ? 'Welcome back' : 'Join CareerGrid'}
+          </p>
+          <p className="font-display text-5xl xl:text-6xl leading-[1.05]">
+            {activeTab === 'login' ? (
+              <>Pick up <span className="italic text-[#F08A6E]">where</span> you left off.</>
+            ) : (
+              <>Your next chapter <span className="italic text-[#F08A6E]">starts</span> here.</>
+            )}
+          </p>
+        </div>
+        <p className="text-sm text-background/60 max-w-sm">
+          Jobseekers search and apply free. Employers post up to three jobs free, then hire as a team on a company plan.
+        </p>
+      </aside>
+
+      <div className="flex flex-col px-4 py-8 sm:px-8 lg:px-16">
+      <div className="flex items-center justify-between">
+        <Link to="/" className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground">
+          <ArrowLeft className="mr-1 h-4 w-4" />
+          Back to CareerGrid
+        </Link>
+        <Logo className="lg:hidden" />
+      </div>
+      <div className="w-full max-w-md mx-auto my-auto py-10">
+        <div className="mb-8">
+          <h1 className="text-4xl sm:text-5xl">{activeTab === 'login' ? 'Sign in' : 'Create an account'}</h1>
+          <p className="mt-2 text-muted-foreground">
             {activeTab === 'login'
-              ? 'Sign in to your account to continue'
-              : 'Create an account to get started'}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+              ? 'Use the email and password you registered with.'
+              : 'It takes a minute. Tell us whether you’re looking or hiring.'}
+          </p>
+          {invite && (
+            <p className="mt-4 rounded-md border border-border bg-card px-4 py-3 text-sm">
+              <span className="font-medium">{invite.companyName}</span> invited <span className="font-medium">{invite.email}</span>.
+              Use this email address so we can link their record to your account once it's confirmed.
+            </p>
+          )}
+        </div>
+        <div>
           <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'login' | 'register')}>
-            <TabsList className="grid w-full grid-cols-2 mb-6">
-              <TabsTrigger value="login">Login</TabsTrigger>
+            <TabsList className="w-full mb-8">
+              <TabsTrigger value="login">Sign in</TabsTrigger>
               <TabsTrigger value="register">Register</TabsTrigger>
             </TabsList>
 
@@ -173,7 +255,7 @@ export default function AuthPage() {
                     <Lock className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
                     <Input
                       id="login-password"
-                      type="password"
+                      type={passwordType}
                       placeholder="••••••••"
                       className="pl-10"
                       value={loginPassword}
@@ -183,7 +265,8 @@ export default function AuthPage() {
                   </div>
                 </div>
 
-                <div className="flex justify-end">
+                <div className="flex items-center justify-between">
+                  {showPasswordToggle}
                   <Button
                     type="button"
                     variant="link"
@@ -204,12 +287,48 @@ export default function AuthPage() {
                     'Sign In'
                   )}
                 </Button>
+                <p className="text-xs text-center text-muted-foreground">
+                  New here?{' '}
+                  <button type="button" className="underline" onClick={() => setActiveTab('register')}>
+                    Create an account
+                  </button>
+                </p>
               </form>
             </TabsContent>
 
             {/* REGISTER TAB */}
             <TabsContent value="register">
               <form onSubmit={handleRegister} className="space-y-4">
+                {/* The most important choice on the form, so it comes first and isn't a hidden default. */}
+                <div className="space-y-2">
+                  <Label>I want to</Label>
+                  <div className="grid grid-cols-2 gap-3" role="radiogroup" aria-label="Account type">
+                    {([
+                      { value: 'JOBSEEKER', title: 'Find a job', hint: 'Job seeker', icon: User },
+                      { value: 'EMPLOYER', title: 'Hire people', hint: 'Employer', icon: Briefcase },
+                    ] as const).map((option) => {
+                      const selected = registerUserType === option.value;
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          disabled={isLoading}
+                          onClick={() => setRegisterUserType(option.value)}
+                          className={`rounded-md border p-3 text-left transition-colors ${
+                            selected ? 'border-foreground bg-card ring-1 ring-foreground' : 'border-border bg-card/50 hover:border-foreground/50'
+                          }`}
+                        >
+                          <option.icon className={`h-5 w-5 mb-1 ${selected ? 'text-primary' : 'text-muted-foreground'}`} />
+                          <p className="font-medium text-sm">{option.title}</p>
+                          <p className="text-xs text-muted-foreground">{option.hint}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <div className="space-y-2">
                   <Label htmlFor="register-name">Full Name</Label>
                   <div className="relative">
@@ -240,6 +359,7 @@ export default function AuthPage() {
                       disabled={isLoading}
                     />
                   </div>
+                  <p className="text-xs text-muted-foreground">We'll send your verification code here</p>
                 </div>
 
                 <div className="space-y-2">
@@ -257,34 +377,7 @@ export default function AuthPage() {
                       disabled={isLoading}
                     />
                   </div>
-                  <p className="text-xs text-muted-foreground">10-digit Indian mobile number</p>
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="register-usertype">I am a</Label>
-                  <Select
-                    value={registerUserType}
-                    onValueChange={(v) => setRegisterUserType(v as UserType)}
-                    disabled={isLoading}
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="JOBSEEKER">
-                        <div className="flex items-center gap-2">
-                          <User className="h-4 w-4" />
-                          Job Seeker
-                        </div>
-                      </SelectItem>
-                      <SelectItem value="EMPLOYER">
-                        <div className="flex items-center gap-2">
-                          <Briefcase className="h-4 w-4" />
-                          Employer
-                        </div>
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <p className="text-xs text-muted-foreground">10-digit Indian mobile number. Used for your profile only, not for verification.</p>
                 </div>
 
                 <div className="space-y-2">
@@ -293,7 +386,7 @@ export default function AuthPage() {
                     <Lock className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
                     <Input
                       id="register-password"
-                      type="password"
+                      type={passwordType}
                       placeholder="••••••••"
                       className="pl-10"
                       value={registerPassword}
@@ -301,7 +394,10 @@ export default function AuthPage() {
                       disabled={isLoading}
                     />
                   </div>
-                  <p className="text-xs text-muted-foreground">Minimum 8 characters</p>
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs text-muted-foreground">Minimum 8 characters</p>
+                    {showPasswordToggle}
+                  </div>
                 </div>
 
                 <div className="space-y-2">
@@ -310,7 +406,7 @@ export default function AuthPage() {
                     <Lock className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
                     <Input
                       id="register-confirm-password"
-                      type="password"
+                      type={passwordType}
                       placeholder="••••••••"
                       className="pl-10"
                       value={registerConfirmPassword}
@@ -333,20 +429,24 @@ export default function AuthPage() {
               </form>
             </TabsContent>
           </Tabs>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
+      </div>
 
       {/* OTP Modal */}
       <OtpModal
-  open={showOtpModal}
-  onClose={() => setShowOtpModal(false)}
-  onSubmit={handleVerifyOtp}
-  title={otpPurpose === 'login' ? 'Verify Login OTP' : 'Verify Registration OTP'}
-/>
+        open={showOtpModal}
+        onClose={() => setShowOtpModal(false)}
+        onSubmit={handleVerifyOtp}
+        onResend={() => resendOtp(otpEmail, otpPurpose)}
+        email={otpEmail}
+        title={otpPurpose === 'login' ? 'Check your email to sign in' : 'Check your email to verify your account'}
+      />
 
       {/* Forgot Password Modal */}
       <ForgotPasswordModal
         isOpen={showForgotPassword}
+        initialEmail={loginEmail}
         onClose={() => setShowForgotPassword(false)}
         onSuccess={() => {
           setShowForgotPassword(false);

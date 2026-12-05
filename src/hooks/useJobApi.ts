@@ -10,6 +10,8 @@ import {
   pauseJob,
   reopenJob,
   searchJobs,
+  browseJobs,
+  updateJobStatus,
   getJobStatistics,
 
   // Applications
@@ -44,39 +46,10 @@ import {
   getSavedJobsCount,
   clearAllSavedJobs,
 
-  // Job Alerts
-  createJobAlert,
-  getMyJobAlerts,
-  updateJobAlert,
-  deleteJobAlert,
-  toggleJobAlert,
-  getMatchingJobsForAlert,
-
-  // Subscriptions
-  getSubscriptionPlans,
-  subscribeToPlan,
-  getMySubscription,
-  cancelSubscription,
-  checkSubscriptionAccess,
-
-  // Messaging
-  getMyThreads,
-  getThreadMessages,
-  sendMessage,
-  markMessageAsRead,
-  getUnreadCount,
-
-  // Notifications
-  getMyNotifications,
-  markNotificationAsRead,
-  markAllNotificationsAsRead,
-  getUnreadNotificationsCount,
-  deleteNotification,
-
   // Types
   type CreateJobRequest,
   type JobSearchRequest,
-  type CreateJobAlertRequest,
+  type JobStatus,
 } from '@/lib/services/jobService';
 
 export const useJobApi = () => {
@@ -114,6 +87,10 @@ export const useJobApi = () => {
     reopenJob: (jobId: number) => handleApiCall(() => reopenJob(jobId)),
     searchJobs: (searchParams: JobSearchRequest) =>
       handleApiCall(() => searchJobs(searchParams)),
+    browseJobs: (params?: Partial<JobSearchRequest> & { page?: number; size?: number }) =>
+      handleApiCall(() => browseJobs(params)),
+    updateJobStatus: (jobId: number, status: JobStatus) =>
+      handleApiCall(() => updateJobStatus(jobId, status)),
     getJobStatistics: () => handleApiCall(() => getJobStatistics()),
 
     // Applications
@@ -165,46 +142,5 @@ export const useJobApi = () => {
     isJobSaved: (jobId: number) => handleApiCall(() => isJobSaved(jobId)),
     getSavedJobsCount: () => handleApiCall(() => getSavedJobsCount()),
     clearAllSavedJobs: () => handleApiCall(() => clearAllSavedJobs()),
-
-    // Job Alerts
-    createJobAlert: (data: CreateJobAlertRequest) =>
-      handleApiCall(() => createJobAlert(data)),
-    getMyJobAlerts: () => handleApiCall(() => getMyJobAlerts()),
-    updateJobAlert: (alertId: number, data: Partial<CreateJobAlertRequest>) =>
-      handleApiCall(() => updateJobAlert(alertId, data)),
-    deleteJobAlert: (alertId: number) => handleApiCall(() => deleteJobAlert(alertId)),
-    toggleJobAlert: (alertId: number) => handleApiCall(() => toggleJobAlert(alertId)),
-    getMatchingJobsForAlert: (alertId: number, page = 0, size = 10) =>
-      handleApiCall(() => getMatchingJobsForAlert(alertId, page, size)),
-
-    // Subscriptions
-    getSubscriptionPlans: () => handleApiCall(() => getSubscriptionPlans()),
-    subscribeToPlan: (planId: number) => handleApiCall(() => subscribeToPlan(planId)),
-    getMySubscription: () => handleApiCall(() => getMySubscription()),
-    cancelSubscription: (subscriptionId: number) =>
-      handleApiCall(() => cancelSubscription(subscriptionId)),
-    checkSubscriptionAccess: () => handleApiCall(() => checkSubscriptionAccess()),
-
-    // Messaging
-    getMyThreads: (page = 0, size = 20) => handleApiCall(() => getMyThreads(page, size)),
-    getThreadMessages: (threadId: number, page = 0, size = 50) =>
-      handleApiCall(() => getThreadMessages(threadId, page, size)),
-    sendMessage: (threadId: number, messageText: string) =>
-      handleApiCall(() => sendMessage(threadId, messageText)),
-    markMessageAsRead: (messageId: number) =>
-      handleApiCall(() => markMessageAsRead(messageId)),
-    getUnreadCount: () => handleApiCall(() => getUnreadCount()),
-
-    // Notifications
-    getMyNotifications: (page = 0, size = 20) =>
-      handleApiCall(() => getMyNotifications(page, size)),
-    markNotificationAsRead: (notificationId: number) =>
-      handleApiCall(() => markNotificationAsRead(notificationId)),
-    markAllNotificationsAsRead: () =>
-      handleApiCall(() => markAllNotificationsAsRead()),
-    getUnreadNotificationsCount: () =>
-      handleApiCall(() => getUnreadNotificationsCount()),
-    deleteNotification: (notificationId: number) =>
-      handleApiCall(() => deleteNotification(notificationId)),
   };
 };

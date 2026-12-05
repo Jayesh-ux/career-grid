@@ -78,17 +78,28 @@ export type UpdateCompanyFormData = z.infer<typeof UpdateCompanySchema>;
 /**
  * Review Schemas
  */
+/**
+ * Field names here must match CreateCompanyReviewRequest on the profile service.
+ * They previously did not (workLifeBalanceRating / benefitsRating / jobSecurityRating /
+ * anonymous), and `reviewTitle` — which the API requires — was missing entirely, so
+ * every submission was rejected.
+ */
 export const CreateCompanyReviewSchema = z.object({
   overallRating: z.number().min(1).max(5, 'Rating must be between 1 and 5'),
-  workLifeBalanceRating: z.number().min(1).max(5, 'Must be between 1-5'),
-  managementRating: z.number().min(1).max(5, 'Must be between 1-5'),
-  benefitsRating: z.number().min(1).max(5, 'Must be between 1-5'),
-  jobSecurityRating: z.number().min(1).max(5, 'Must be between 1-5'),
+  workLifeBalance: z.number().min(1).max(5, 'Must be between 1-5'),
+  salaryBenefits: z.number().min(1).max(5, 'Must be between 1-5'),
+  careerGrowth: z.number().min(1).max(5, 'Must be between 1-5'),
+  management: z.number().min(1).max(5, 'Must be between 1-5'),
+  culture: z.number().min(1).max(5, 'Must be between 1-5'),
+  reviewTitle: z.string().min(1, 'A short headline is required').max(150, 'Max 150 characters'),
   pros: z.string().min(10, 'Pros must be at least 10 characters').max(1000, 'Max 1000 characters'),
   cons: z.string().min(10, 'Cons must be at least 10 characters').max(1000, 'Max 1000 characters'),
+  adviceToManagement: z.string().max(1000, 'Max 1000 characters').optional(),
   jobTitle: z.string().min(1, 'Job title is required'),
   employmentStatus: z.enum(['CURRENT', 'FORMER'], { errorMap: () => ({ message: 'Must select employment status' }) }),
-  anonymous: z.boolean().optional().default(false),
+  location: z.string().optional(),
+  isCurrentEmployee: z.boolean().optional().default(false),
+  isAnonymous: z.boolean().optional().default(false),
 });
 
 export type CreateCompanyReviewFormData = z.infer<typeof CreateCompanyReviewSchema>;

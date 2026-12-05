@@ -1,50 +1,85 @@
 import React, {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useState,
   ReactNode,
 } from 'react';
+import { queryClient } from '@/lib/react-query';
 import {
   registerUser,
-  verifyRegistrationOtp,
+  verifyRegistrationOtp as verifyRegistrationOtpApi,
   loginUser,
-  verifyLoginOtp,
+  verifyLoginOtp as verifyLoginOtpApi,
+  resendOtp as resendOtpApi,
   getCurrentUser,
-  AuthResponse,
+  updateCurrentUser,
+  changePassword as changePasswordApi,
+  deactivateAccount as deactivateAccountApi,
+  requestEmailVerification as requestEmailVerificationApi,
+  verifyUpdatedEmail as verifyUpdatedEmailApi,
+  type AuthResponse,
+  type OtpPurpose,
+  type UpdateUserRequest,
+  type UserType,
 } from '@/lib/services/userService';
+import { clearAuth, getStoredUser, getToken, setStoredUser, setToken } from '@/lib/auth';
+import { getApiErrorMessage } from '@/lib/apiClient';
 import { showToast } from '@/components/Toast';
 
-export type UserType = 'JOBSEEKER' | 'EMPLOYER' | 'COMPANYADMIN' | 'SUPERADMIN';
+export type { UserType };
 
 export interface AuthUser {
   userId: number;
   name: string;
   email: string;
   userType: UserType;
+  phone?: string;
+  isVerified?: boolean;
+}
+
+/** What an OTP-capable step hands back to the caller. */
+export interface AuthStepResult {
+  /** true → show the OTP modal for `email`. false → already signed in. */
+  otpRequired: boolean;
+  email: string;
+  message: string;
 }
 
 interface AuthContextValue {
   user: AuthUser | null;
   token: string | null;
   loading: boolean;
-  isLoading: boolean; // for UI actions
+  isLoading: boolean;
   isAuthenticated: boolean;
-  initiateLogin: (email: string, password: string) => Promise<string>; // returns phone
-  initiateRegister: (data: {
-    name: string;
-    email: string;
-    password: string;
-    phone: string;
-    userType: UserType;
-  }) => Promise<void>;
-  verifyOtp: (
-    phone: string,
-    otp: string,
-    purpose: 'login' | 'registration'
-  ) => Promise<void>;
+
+  login: (email: string, password: string) => Promise<AuthStepResult>;
+  register: (data: RegisterInput) => Promise<AuthStepResult>;
+  verifyOtp: (email: string, otp: string, purpose: 'login' | 'registration') => Promise<void>;
+  verifyLoginOtp: (email: string, otp: string) => Promise<void>;
+  verifyRegistrationOtp: (email: string, otp: string) => Promise<void>;
+  resendOtp: (email: string, purpose: OtpPurpose) => Promise<void>;
+
+  /** Aliases kept so existing callers (Header) keep working. */
+  initiateLogin: (email: string, password: string) => Promise<AuthStepResult>;
+  initiateRegister: (data: RegisterInput) => Promise<AuthStepResult>;
+
   logout: () => void;
   refreshUser: () => Promise<void>;
+  updateMe: (data: UpdateUserRequest) => Promise<void>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  deactivate: (password: string, reason?: string) => Promise<void>;
+  requestEmailVerification: () => Promise<void>;
+  verifyUpdatedEmail: (otp: string) => Promise<void>;
+}
+
+export interface RegisterInput {
+  name: string;
+  email: string;
+  password: string;
+  phone: string;
+  userType: UserType;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -54,38 +89,13 @@ interface AuthProviderProps {
   autoLoad?: boolean;
 }
 
-export const AuthProvider: React.FC<AuthProviderProps> = ({
-  children,
-  autoLoad = true,
-}) => {
+export const AuthProvider: React.FC<AuthProviderProps> = ({ children, autoLoad = true }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [token, setToken] = useState<string | null>(null);
-  const [loading, setLoading] = useState<boolean>(autoLoad);
+  const [token, setTokenState] = useState<string | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
   const [isLoading, setIsLoading] = useState<boolean>(false);
 
-  // Load from localStorage on mount
-  useEffect(() => {
-    if (!autoLoad) return;
-
-    const storedToken = localStorage.getItem('token');
-    const storedUser = localStorage.getItem('user');
-
-    if (storedToken && storedUser) {
-      try {
-        setToken(storedToken);
-        setUser(JSON.parse(storedUser));
-      } catch {
-        localStorage.removeItem('token');
-        localStorage.removeItem('user');
-      }
-    }
-
-    setLoading(false);
-  }, [autoLoad]);
-
-  const isAuthenticated = !!token && !!user;
-
-  const saveAuthData = (auth: AuthResponse) => {
+  const applyAuth = useCallback((auth: AuthResponse) => {
     const authUser: AuthUser = {
       userId: auth.userId,
       name: auth.name,
@@ -93,101 +103,235 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
       userType: auth.userType as UserType,
     };
 
-    setToken(auth.token);
+    // Cached queries (profile, applications, entitlement...) belong to whoever was
+    // signed in before; drop them so the new user never sees someone else's data.
+    queryClient.clear();
+    setToken(auth.token, auth.userId);
+    setStoredUser(authUser);
+    setTokenState(auth.token);
     setUser(authUser);
-    localStorage.setItem('token', auth.token);
-    localStorage.setItem('user', JSON.stringify(authUser));
-  };
+  }, []);
 
-  // Step 1: Login with email/password – returns phone for OTP
-  const initiateLogin = async (email: string, password: string): Promise<string> => {
+  const logout = useCallback(() => {
+    queryClient.clear();
+    clearAuth();
+    setTokenState(null);
+    setUser(null);
+  }, []);
+
+  // Restore a previous session.
+  useEffect(() => {
+    const storedToken = getToken();
+    const storedUser = getStoredUser();
+
+    if (storedToken && storedUser) {
+      setTokenState(storedToken);
+      setUser(storedUser as AuthUser);
+    } else if (storedToken || storedUser) {
+      clearAuth(); // half-written state from an older build
+    }
+
+    setLoading(false);
+  }, []);
+
+  // The axios interceptor raises this when a protected call returns 401.
+  useEffect(() => {
+    const onUnauthorized = () => {
+      logout();
+      showToast.error('Your session has expired. Please sign in again.');
+    };
+    window.addEventListener('auth:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('auth:unauthorized', onUnauthorized);
+  }, [logout]);
+
+  // Optionally refresh the cached user from the server on mount.
+  useEffect(() => {
+    if (!autoLoad || loading || !token) return;
+    void refreshUser();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoLoad, loading, token]);
+
+  const isAuthenticated = !!token && !!user;
+
+  /**
+   * Step 1 of login. The OTP is now keyed by email, which the login form already
+   * has — previously this returned an empty phone string and the OTP step could
+   * never succeed.
+   */
+  const login = async (email: string, password: string): Promise<AuthStepResult> => {
     setIsLoading(true);
     try {
-      const message = await loginUser({ email, password });
-      // Backend uses the registered phone; your UI already knows nothing about it,
-      // so in a real implementation you’d fetch the phone from /users/me after OTP.
-      // Here, we return a placeholder phone until backend explicitly returns it.
-      // If your backend returns phone in headers/body, adjust accordingly.
+      const result = await loginUser({ email, password });
 
-      // For now, assume phone is tied to user and you collect it separately:
-      const normalizedEmail = email.trim();
-      showToast.success(message || 'OTP sent to your phone for login');
-      // You might instead return an empty string and not show phone in modal
-      return '';
+      if (!result.otpRequired && result.auth) {
+        applyAuth(result.auth);
+        showToast.success(result.message || 'Signed in.');
+        return { otpRequired: false, email, message: result.message };
+      }
+
+      showToast.success(result.message || `OTP sent to ${email}`);
+      return { otpRequired: true, email, message: result.message };
+    } catch (error) {
+      showToast.error(getApiErrorMessage(error, 'Unable to sign in'));
+      throw error;
     } finally {
       setIsLoading(false);
     }
   };
 
-  // Step 1: Register – sends OTP to phone
-  const initiateRegister = async (data: {
-    name: string;
-    email: string;
-    password: string;
-    phone: string;
-    userType: UserType;
-  }): Promise<void> => {
+  const register = async (data: RegisterInput): Promise<AuthStepResult> => {
     setIsLoading(true);
     try {
-      const message = await registerUser({
-        name: data.name,
-        email: data.email,
-        password: data.password,
-        phone: data.phone,
-        userType: data.userType,
-      });
-      showToast.success(
-        message || 'OTP sent to your phone. Please verify to complete registration.'
-      );
+      const result = await registerUser(data);
+
+      if (!result.otpRequired && result.auth) {
+        applyAuth(result.auth);
+        showToast.success(result.message || 'Account created.');
+        return { otpRequired: false, email: data.email, message: result.message };
+      }
+
+      showToast.success(result.message || `OTP sent to ${data.email}`);
+      return { otpRequired: true, email: data.email, message: result.message };
+    } catch (error) {
+      showToast.error(getApiErrorMessage(error, 'Unable to create your account'));
+      throw error;
     } finally {
       setIsLoading(false);
     }
   };
 
-  // Step 2: Verify OTP (login or registration)
   const verifyOtp = async (
-    phone: string,
+    email: string,
     otp: string,
     purpose: 'login' | 'registration'
   ): Promise<void> => {
     setIsLoading(true);
     try {
-      let auth: AuthResponse;
-      if (purpose === 'login') {
-        auth = await verifyLoginOtp({ phone, otp });
-      } else {
-        auth = await verifyRegistrationOtp({ phone, otp });
-      }
-      saveAuthData(auth);
-      showToast.success('OTP verified successfully');
+      const auth =
+        purpose === 'login'
+          ? await verifyLoginOtpApi({ email, otp })
+          : await verifyRegistrationOtpApi({ email, otp });
+
+      applyAuth(auth);
+      showToast.success(purpose === 'login' ? 'Signed in.' : 'Account verified.');
+    } catch (error) {
+      showToast.error(getApiErrorMessage(error, 'Invalid or expired code'));
+      throw error;
     } finally {
       setIsLoading(false);
     }
   };
 
-  const logout = () => {
-    setToken(null);
-    setUser(null);
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
-    showToast.info('You have been logged out');
+  const resendOtp = async (email: string, purpose: OtpPurpose): Promise<void> => {
+    try {
+      const result = await resendOtpApi({ email, purpose });
+      showToast.success(result.message || `New code sent to ${email}`);
+    } catch (error) {
+      showToast.error(getApiErrorMessage(error, 'Unable to resend the code'));
+      throw error;
+    }
   };
 
-  const refreshUser = async (): Promise<void> => {
-    if (!token) return;
+  const refreshUser = useCallback(async (): Promise<void> => {
+    if (!getToken()) return;
     try {
-      const data = await getCurrentUser();
+      const me = await getCurrentUser();
       const authUser: AuthUser = {
-        userId: data.userId,
-        name: data.name,
-        email: data.email,
-        userType: data.userType as UserType,
+        userId: me.userId,
+        name: me.name,
+        email: me.email,
+        userType: me.userType as UserType,
+        phone: me.phone,
+        isVerified: me.isVerified,
       };
+      setStoredUser(authUser);
       setUser(authUser);
-      localStorage.setItem('user', JSON.stringify(authUser));
     } catch {
-      // If token is invalid, force logout
+      // A 401 is already handled by the interceptor; anything else is transient
+      // and must not drop a working session.
+    }
+  }, []);
+
+  const updateMe = async (data: UpdateUserRequest): Promise<void> => {
+    setIsLoading(true);
+    try {
+      const me = await updateCurrentUser(data);
+      const authUser: AuthUser = {
+        userId: me.userId,
+        name: me.name,
+        email: me.email,
+        userType: me.userType as UserType,
+        phone: me.phone,
+        isVerified: me.isVerified,
+      };
+      setStoredUser(authUser);
+      setUser(authUser);
+      showToast.success('Profile updated.');
+    } catch (error) {
+      showToast.error(getApiErrorMessage(error, 'Unable to update your profile'));
+      throw error;
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const changePassword = async (
+    currentPassword: string,
+    newPassword: string
+  ): Promise<void> => {
+    setIsLoading(true);
+    try {
+      const result = await changePasswordApi({ currentPassword, newPassword });
+      showToast.success(result.message || 'Password changed.');
+    } catch (error) {
+      showToast.error(getApiErrorMessage(error, 'Unable to change your password'));
+      throw error;
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const deactivate = async (password: string, reason?: string): Promise<void> => {
+    setIsLoading(true);
+    try {
+      await deactivateAccountApi({ password, reason });
+      showToast.success('Account deactivated.');
       logout();
+    } catch (error) {
+      showToast.error(getApiErrorMessage(error, 'Unable to deactivate your account'));
+      throw error;
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const requestEmailVerification = async (): Promise<void> => {
+    try {
+      const result = await requestEmailVerificationApi();
+      showToast.success(result.message || 'Verification code sent.');
+    } catch (error) {
+      showToast.error(getApiErrorMessage(error, 'Unable to send the verification code'));
+      throw error;
+    }
+  };
+
+  const verifyUpdatedEmail = async (otp: string): Promise<void> => {
+    try {
+      const me = await verifyUpdatedEmailApi({ otp });
+      const authUser: AuthUser = {
+        userId: me.userId,
+        name: me.name,
+        email: me.email,
+        userType: me.userType as UserType,
+        phone: me.phone,
+        isVerified: me.isVerified,
+      };
+      setStoredUser(authUser);
+      setUser(authUser);
+      showToast.success('Email verified.');
+    } catch (error) {
+      showToast.error(getApiErrorMessage(error, 'Invalid or expired code'));
+      throw error;
     }
   };
 
@@ -197,20 +341,30 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
     loading,
     isLoading,
     isAuthenticated,
-    initiateLogin,
-    initiateRegister,
+    login,
+    register,
     verifyOtp,
+    verifyLoginOtp: (email, otp) => verifyOtp(email, otp, 'login'),
+    verifyRegistrationOtp: (email, otp) => verifyOtp(email, otp, 'registration'),
+    resendOtp,
+    initiateLogin: login,
+    initiateRegister: register,
     logout,
     refreshUser,
+    updateMe,
+    changePassword,
+    deactivate,
+    requestEmailVerification,
+    verifyUpdatedEmail,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
 export const useAuth = (): AuthContextValue => {
-  const ctx = useContext(AuthContext);
-  if (!ctx) {
+  const context = useContext(AuthContext);
+  if (!context) {
     throw new Error('useAuth must be used within an AuthProvider');
   }
-  return ctx;
+  return context;
 };
