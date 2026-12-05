@@ -22,6 +22,7 @@ import {
   downloadTalentResume,
   formatMobile,
   getSourcedForJob,
+  getSuggestionsForJob,
   removeSourced,
   searchTalent,
   updateSourced,
@@ -46,6 +47,7 @@ const stageLabel = (s: SourcedStage) => SOURCED_STAGES.find((x) => x.value === s
 function refreshSourced(queryClient: QueryClient) {
   queryClient.invalidateQueries({ queryKey: ['sourced'] });
   queryClient.invalidateQueries({ queryKey: ['talent', 'sourced-for'] });
+  queryClient.invalidateQueries({ queryKey: ['talent', 'suggestions'] });
 }
 
 /** A job's "Sourced" tab: people the company put forward from its talent pool. */
@@ -68,6 +70,8 @@ export function SourcedPanel({ jobId, sort = 'match', onSortChange }: { jobId: n
         </p>
         <Button onClick={() => setPicking(true)}><Plus className="h-4 w-4" /> Add from talent pool</Button>
       </div>
+
+      <Suggestions jobId={jobId} />
 
       {data.length > 1 && onSortChange && <SortToggle value={sort} onChange={onSortChange} />}
 
@@ -175,6 +179,67 @@ function SourcedCard({ jobId, row }: { jobId: number; row: SourcedCandidate }) {
         </div>
       </div>
     </li>
+  );
+}
+
+/**
+ * Top matches in the company's pool who aren't on this job yet (CANDIDATE_MATCHING_PLAN
+ * Phase 3). Hidden when there's nothing to suggest.
+ */
+function Suggestions({ jobId }: { jobId: number }) {
+  const queryClient = useQueryClient();
+  const [openId, setOpenId] = useState<number | null>(null);
+  const { data = [], isLoading } = useQuery({
+    queryKey: ['talent', 'suggestions', jobId],
+    queryFn: () => getSuggestionsForJob(jobId),
+    retry: false,
+  });
+  const add = useMutation({
+    mutationFn: (candidateId: number) => addSourcedToJob(jobId, [candidateId]),
+    onSuccess: (_rows, candidateId) => {
+      refreshSourced(queryClient);
+      const name = data.find((s) => s.candidate.id === candidateId)?.candidate.fullName ?? 'They';
+      showToast.success(`${name} added to this job`);
+    },
+    onError: (e) => showToast.error(getApiErrorMessage(e, 'Could not add them')),
+  });
+
+  if (isLoading || data.length === 0) return null;
+
+  return (
+    <section aria-labelledby={`suggested-${jobId}`} className="rounded-lg border border-dashed border-foreground/30 p-4 sm:p-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 id={`suggested-${jobId}`} className="font-display text-xl">Suggested from your talent pool</h3>
+        <p className="text-xs text-muted-foreground">Best matches who aren't on this job yet</p>
+      </div>
+      <ul className="mt-3 divide-y divide-border">
+        {data.map(({ candidate: c, match }) => (
+          <li key={c.id} className="py-3">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium">{c.fullName}</span>
+                  <MatchBadge match={match} expanded={openId === c.id} onToggle={() => setOpenId((v) => (v === c.id ? null : c.id))} />
+                  {c.joinedCareerGrid && <Badge variant="success">Joined CareerGrid</Badge>}
+                </div>
+                <p className="truncate text-sm text-muted-foreground">{[c.currentTitle, c.location].filter(Boolean).join(' · ') || 'No title yet'}</p>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                className="self-start sm:self-center"
+                disabled={add.isPending && add.variables === c.id}
+                onClick={() => add.mutate(c.id)}
+                aria-label={`Add ${c.fullName} to this job`}
+              >
+                {add.isPending && add.variables === c.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} Add
+              </Button>
+            </div>
+            {openId === c.id && <div className="mt-3"><MatchBreakdown match={match} /></div>}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

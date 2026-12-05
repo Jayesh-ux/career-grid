@@ -188,6 +188,15 @@ export const confirmOptOut = async (token: string) =>
 export const getSourcedForJob = async (jobId: number) =>
   (await jobApi.get<SourcedCandidate[]>(`/api/v1/jobs/${jobId}/sourced`)).data;
 
+/** "Suggested from your talent pool": best matches in the company pool who aren't on the job yet. */
+export interface TalentSuggestion {
+  candidate: TalentCandidate;
+  match: MatchResult;
+}
+
+export const getSuggestionsForJob = async (jobId: number, limit = 10) =>
+  (await jobApi.get<TalentSuggestion[]>(`/api/v1/jobs/${jobId}/suggestions`, { params: { limit } })).data;
+
 export const addSourcedToJob = async (jobId: number, companyCandidateIds: number[]) =>
   (await jobApi.post<SourcedCandidate[]>(`/api/v1/jobs/${jobId}/sourced`, { companyCandidateIds })).data;
 
