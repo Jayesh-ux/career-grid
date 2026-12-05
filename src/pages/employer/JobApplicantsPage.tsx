@@ -5,6 +5,8 @@
  * schedule an interview, record interview feedback and finally hire.
  */
 
+import { ApplicantFilters } from '@/components/matching/ApplicantFilters';
+import { filtersFromParams, filtersToApi, filtersToParams, type ApplicantFilters as ApplicantFiltersValue } from '@/lib/applicantFilters';
 import { MatchBadge, MatchBreakdown } from '@/components/matching/MatchBadge';
 import { SortToggle } from '@/components/matching/SortToggle';
 import type { MatchSort } from '@/lib/matching';
@@ -86,12 +88,22 @@ export function JobApplicantsPage() {
   const { data: job } = useQuery({ queryKey: ['job', jobId], queryFn: () => getJobById(jobId), enabled: jobId > 0 });
   const [params, setParams] = useSearchParams();
   const sort: MatchSort = params.get('sort') === 'newest' ? 'newest' : 'match';
+  const filters = filtersFromParams(params);
+  const apiFilters = filtersToApi(filters);
+  const filtering = Object.keys(apiFilters).length > 0;
   const { data, isLoading, isError, error, isFetching } = useQuery({
-    queryKey: ['job-applicants', jobId, sort],
-    queryFn: () => getJobApplications(jobId, 0, 100, undefined, sort),
+    queryKey: ['job-applicants', jobId, sort, apiFilters],
+    queryFn: () => getJobApplications(jobId, 0, 100, undefined, sort, apiFilters),
     enabled: jobId > 0,
     placeholderData: (previous) => previous,
   });
+  // Everyone, for the header count and "Showing 3 of 8" while filters are on.
+  const { data: unfiltered } = useQuery({
+    queryKey: ['job-applicants', jobId, 'newest', {}],
+    queryFn: () => getJobApplications(jobId, 0, 100, undefined, 'newest'),
+    enabled: jobId > 0 && filtering,
+  });
+  const setFilters = (next: ApplicantFiltersValue) => setParams(filtersToParams(next, params), { replace: true });
   const setSort = (next: MatchSort) => {
     const nextParams = new URLSearchParams(params);
     if (next === 'match') nextParams.delete('sort');
@@ -99,6 +111,9 @@ export function JobApplicantsPage() {
     setParams(nextParams, { replace: true });
   };
   const allApplicants = toArray<ApplicationSummaryResponse>(data);
+  const totalApplicants = filtering
+    ? (unfiltered as { totalElements?: number } | undefined)?.totalElements ?? toArray(unfiltered).length
+    : allApplicants.length;
   const [statusFilter, setStatusFilter] = useState<'ALL' | ApplicationStatus>('ALL');
   const applicants =
     statusFilter === 'ALL' ? allApplicants : allApplicants.filter((a) => a.applicationStatus === statusFilter);
@@ -109,7 +124,12 @@ export function JobApplicantsPage() {
   const applicantsView = (
     <div className="space-y-6">
 
-      {allApplicants.length > 1 && <SortToggle value={sort} onChange={setSort} busy={isFetching} />}
+      {totalApplicants > 1 && (
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <ApplicantFilters value={filters} onChange={setFilters} shown={allApplicants.length} total={totalApplicants} />
+          <SortToggle value={sort} onChange={setSort} busy={isFetching} />
+        </div>
+      )}
 
       {allApplicants.length > 0 && (
         <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filter by status">
@@ -143,7 +163,11 @@ export function JobApplicantsPage() {
       ) : applicants.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center text-muted-foreground">
-            {allApplicants.length === 0 ? 'No one has applied yet.' : 'No applicants with this status.'}
+            {allApplicants.length > 0
+              ? 'No applicants with this status.'
+              : filtering && totalApplicants > 0
+                ? 'No applicants match these filters.'
+                : 'No one has applied yet.'}
           </CardContent>
         </Card>
       ) : (
@@ -167,7 +191,7 @@ export function JobApplicantsPage() {
         <h1 className="text-4xl sm:text-[2.75rem] leading-[1.1]">{job?.jobTitle ?? 'Applicants'}</h1>
         <p className="text-muted-foreground mt-1 flex items-center gap-2">
           <Users className="h-4 w-4" />
-          {isLoading ? 'Loading applicants…' : `${allApplicants.length} applicant${allApplicants.length === 1 ? '' : 's'}`}
+          {isLoading ? 'Loading applicants…' : `${totalApplicants} applicant${totalApplicants === 1 ? '' : 's'}`}
         </p>
       </div>
 
@@ -182,7 +206,7 @@ export function JobApplicantsPage() {
           }}
         >
           <TabsList>
-            <TabsTrigger value="applicants">Applicants ({allApplicants.length})</TabsTrigger>
+            <TabsTrigger value="applicants">Applicants ({totalApplicants})</TabsTrigger>
             <TabsTrigger value="sourced">Sourced</TabsTrigger>
           </TabsList>
           <TabsContent value="applicants" className="mt-6">{applicantsView}</TabsContent>

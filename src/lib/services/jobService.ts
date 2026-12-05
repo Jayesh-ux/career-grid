@@ -313,11 +313,14 @@ export const getJobApplications = async (
   size = 10,
   status?: string,
   /** 'match' ranks by match score (best first); default newest first. */
-  sort?: 'match' | 'newest'
+  sort?: 'match' | 'newest',
+  /** Applicant filters (see lib/applicantFilters.ts filtersToApi). */
+  filters: Record<string, string> = {}
 ): Promise<PaginatedResponse<ApplicationSummaryResponse>> => {
   const params = new URLSearchParams({ page: String(page), size: String(size) });
   if (status) params.append('status', status);
   if (sort === 'match') params.append('sort', 'match');
+  for (const [key, value] of Object.entries(filters)) params.append(key, value);
   const response = await jobApi.get<PaginatedResponse<ApplicationSummaryResponse>>(
     `/api/v1/jobs/${jobId}/applications?${params.toString()}`
   );

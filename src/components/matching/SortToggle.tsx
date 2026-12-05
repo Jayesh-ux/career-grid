@@ -9,13 +9,13 @@ export function SortToggle({ value, onChange, busy }: { value: MatchSort; onChan
       role="radio"
       aria-checked={value === v}
       onClick={() => onChange(v)}
-      className={`px-3 py-1.5 text-sm transition-colors ${value === v ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground'}`}
+      className={`whitespace-nowrap px-3 py-1.5 text-sm transition-colors ${value === v ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground'}`}
     >
       {label}
     </button>
   );
   return (
-    <div className="flex flex-wrap items-center gap-3">
+    <div className="flex shrink-0 flex-wrap items-center gap-3">
       <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
         <ArrowDownWideNarrow className="h-4 w-4" aria-hidden="true" /> Sort
       </span>
