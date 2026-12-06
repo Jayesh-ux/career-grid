@@ -71,6 +71,12 @@ export const ProfileProvider: React.FC<{ children: ReactNode; autoLoad?: boolean
   autoLoad = false,
 }) => {
   const profileApi = useProfileApi();
+  // useProfileApi() returns a new object on every render (it holds loading state). Callbacks
+  // read it through a ref so they stay stable: depending on it directly re-created
+  // refreshProfile on each render, and the dashboard's "refresh on visit" effect then
+  // refetched the profile in an endless loop.
+  const apiRef = React.useRef(profileApi);
+  apiRef.current = profileApi;
 
   // Local state for profile data
   const [jobseekerProfile, setJobseekerProfile] = React.useState<JobseekerProfileResponse | null>(null);
@@ -100,11 +106,11 @@ export const ProfileProvider: React.FC<{ children: ReactNode; autoLoad?: boolean
       // Try to load jobseeker profile first
       try {
         const [profile, exp, edu, sk, completion] = await Promise.all([
-          profileApi.getMyJobseekerProfile(),
-          profileApi.getMyWorkExperience(),
-          profileApi.getMyEducation(),
-          profileApi.getMySkills(),
-          profileApi.getJobseekerCompletion(),
+          apiRef.current.getMyJobseekerProfile(),
+          apiRef.current.getMyWorkExperience(),
+          apiRef.current.getMyEducation(),
+          apiRef.current.getMySkills(),
+          apiRef.current.getJobseekerCompletion(),
         ]);
 
         setJobseekerProfile(profile);
@@ -112,7 +118,7 @@ export const ProfileProvider: React.FC<{ children: ReactNode; autoLoad?: boolean
         setEducation(edu);
         setSkills(sk);
         setCompletionPercentage(completion.percentage);
-      } catch (err: any) {
+      } catch (err) {
         // If 404, try employer profile
         if (err.response?.status === 404) {
           // Don't keep showing a previous session's (or deleted) profile.
@@ -122,7 +128,7 @@ export const ProfileProvider: React.FC<{ children: ReactNode; autoLoad?: boolean
           setSkills([]);
           setCompletionPercentage(0);
           try {
-            const empProfile = await profileApi.getMyEmployerProfile();
+            const empProfile = await apiRef.current.getMyEmployerProfile();
             setEmployerProfile(empProfile);
           } catch (empErr) {
             console.log('No profile found yet');
@@ -132,7 +138,7 @@ export const ProfileProvider: React.FC<{ children: ReactNode; autoLoad?: boolean
     } catch (err) {
       console.error('Failed to load profile data:', err);
     }
-  }, [profileApi]);
+  }, []);
 
   // Auto-load profile on mount if enabled
   useEffect(() => {
@@ -146,104 +152,104 @@ export const ProfileProvider: React.FC<{ children: ReactNode; autoLoad?: boolean
 
   const createJobseekerProfileCb = useCallback(
     async (data: CreateJobseekerProfileRequest) => {
-      const profile = await profileApi.createJobseekerProfile(data);
+      const profile = await apiRef.current.createJobseekerProfile(data);
       setJobseekerProfile(profile);
       await loadAllData();
     },
-    [profileApi, loadAllData]
+    [loadAllData]
   );
 
   const updateJobseekerProfileCb = useCallback(
     async (data: UpdateJobseekerProfileRequest) => {
-      const profile = await profileApi.updateMyJobseekerProfile(data);
+      const profile = await apiRef.current.updateMyJobseekerProfile(data);
       setJobseekerProfile(profile);
-      const completion = await profileApi.getJobseekerCompletion();
+      const completion = await apiRef.current.getJobseekerCompletion();
       setCompletionPercentage(completion.percentage);
     },
-    [profileApi]
+    []
   );
 
   const createEmployerProfileCb = useCallback(
     async (data: CreateEmployerProfileRequest) => {
-      const profile = await profileApi.createEmployerProfile(data);
+      const profile = await apiRef.current.createEmployerProfile(data);
       setEmployerProfile(profile);
     },
-    [profileApi]
+    []
   );
 
   const addWorkExperienceCb = useCallback(
     async (data: AddWorkExperienceRequest) => {
-      await profileApi.addWorkExperience(data);
-      const exp = await profileApi.getMyWorkExperience();
+      await apiRef.current.addWorkExperience(data);
+      const exp = await apiRef.current.getMyWorkExperience();
       setWorkExperience(exp);
-      const completion = await profileApi.getJobseekerCompletion();
+      const completion = await apiRef.current.getJobseekerCompletion();
       setCompletionPercentage(completion.percentage);
     },
-    [profileApi]
+    []
   );
 
   const updateWorkExperienceCb = useCallback(
     async (experienceId: number, data: UpdateWorkExperienceRequest) => {
-      await profileApi.updateWorkExperience(experienceId, data);
-      const exp = await profileApi.getMyWorkExperience();
+      await apiRef.current.updateWorkExperience(experienceId, data);
+      const exp = await apiRef.current.getMyWorkExperience();
       setWorkExperience(exp);
     },
-    [profileApi]
+    []
   );
 
   const deleteWorkExperienceCb = useCallback(
     async (experienceId: number) => {
-      await profileApi.deleteWorkExperience(experienceId);
+      await apiRef.current.deleteWorkExperience(experienceId);
       setWorkExperience(prev => prev.filter(e => e.experienceId !== experienceId));
     },
-    [profileApi]
+    []
   );
 
   const addEducationCb = useCallback(
     async (data: AddEducationRequest) => {
-      await profileApi.addEducation(data);
-      const edu = await profileApi.getMyEducation();
+      await apiRef.current.addEducation(data);
+      const edu = await apiRef.current.getMyEducation();
       setEducation(edu);
-      const completion = await profileApi.getJobseekerCompletion();
+      const completion = await apiRef.current.getJobseekerCompletion();
       setCompletionPercentage(completion.percentage);
     },
-    [profileApi]
+    []
   );
 
   const updateEducationCb = useCallback(
     async (educationId: number, data: UpdateEducationRequest) => {
-      await profileApi.updateEducation(educationId, data);
-      const edu = await profileApi.getMyEducation();
+      await apiRef.current.updateEducation(educationId, data);
+      const edu = await apiRef.current.getMyEducation();
       setEducation(edu);
     },
-    [profileApi]
+    []
   );
 
   const deleteEducationCb = useCallback(
     async (educationId: number) => {
-      await profileApi.deleteEducation(educationId);
+      await apiRef.current.deleteEducation(educationId);
       setEducation(prev => prev.filter(e => e.educationId !== educationId));
     },
-    [profileApi]
+    []
   );
 
   const addSkillCb = useCallback(
     async (data: AddSkillRequest) => {
-      await profileApi.addSkillToProfile(data);
-      const sk = await profileApi.getMySkills();
+      await apiRef.current.addSkillToProfile(data);
+      const sk = await apiRef.current.getMySkills();
       setSkills(sk);
-      const completion = await profileApi.getJobseekerCompletion();
+      const completion = await apiRef.current.getJobseekerCompletion();
       setCompletionPercentage(completion.percentage);
     },
-    [profileApi]
+    []
   );
 
   const removeSkillCb = useCallback(
     async (skillId: number) => {
-      await profileApi.deleteSkill(skillId);
+      await apiRef.current.deleteSkill(skillId);
       setSkills(prev => prev.filter(s => s.id !== skillId));
     },
-    [profileApi]
+    []
   );
 
   const refreshProfile = useCallback(async () => {

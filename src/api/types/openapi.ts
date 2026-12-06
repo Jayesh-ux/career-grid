@@ -93,7 +93,7 @@ export interface CompanyResponse {
   isVerified?: boolean;
   createdAt?: string;
   updatedAt?: string;
-  _links?: Record<string, any>;
+  _links?: Record<string, unknown>;
 }
 
 export interface CreateCompanyRequest {
@@ -146,7 +146,7 @@ export interface JobseekerProfileResponse {
   lastActive?: string; // ISO 8601 date-time format
   createdAt?: string;
   updatedAt?: string;
-  _links?: Record<string, any>;
+  _links?: Record<string, unknown>;
 }
 
 export interface CreateJobseekerProfileRequest {
@@ -207,7 +207,7 @@ export interface SkillResponse {
   category?: string;
   description?: string;
   isActive?: boolean;
-  _links?: Record<string, any>;
+  _links?: Record<string, unknown>;
 }
 
 /**
@@ -224,7 +224,7 @@ export interface JobseekerSkillResponse {
   yearsOfExperience?: number;
   endorsements?: number;
   createdAt?: string;
-  _links?: Record<string, any>;
+  _links?: Record<string, unknown>;
 }
 
 export interface AddSkillRequest {
@@ -253,7 +253,7 @@ export interface WorkExperienceResponse {
   jobDescription?: string;
   location?: string;
   salary?: number;
-  _links?: Record<string, any>;
+  _links?: Record<string, unknown>;
 }
 
 export interface AddWorkExperienceRequest {
@@ -300,7 +300,7 @@ export interface EducationResponse {
   percentageOrCgpa?: number;
   description?: string;
   isCurrent?: boolean;
-  _links?: Record<string, any>;
+  _links?: Record<string, unknown>;
 }
 
 export interface AddEducationRequest {
@@ -357,7 +357,7 @@ export interface CompanyReviewResponse {
   isAnonymous?: boolean;
   isApproved?: boolean;
   createdAt?: string;
-  _links?: Record<string, any>;
+  _links?: Record<string, unknown>;
 }
 
 export interface CreateCompanyReviewRequest {
@@ -422,7 +422,7 @@ export interface EmployerProfileResponse {
   totalReviews?: number;
   createdAt?: string;
   updatedAt?: string;
-  _links?: Record<string, any>;
+  _links?: Record<string, unknown>;
 }
 
 export interface CreateEmployerProfileRequest {
@@ -464,12 +464,12 @@ export interface PageMetadata {
 export interface PagedResponse<T> {
   _embedded?: Record<string, T[]>;
   page?: PageMetadata;
-  _links?: Record<string, any>;
+  _links?: Record<string, unknown>;
 }
 
 export interface CollectionResponse<T> {
   _embedded?: Record<string, T[]>;
-  _links?: Record<string, any>;
+  _links?: Record<string, unknown>;
 }
 
 // ============================================================

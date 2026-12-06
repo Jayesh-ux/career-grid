@@ -479,7 +479,7 @@ function CandidateSnapshot({ candidate }: { candidate: import('@/lib/services/pr
           {latestRoles.length === 0 ? (
             <p className="text-muted-foreground">None listed</p>
           ) : (
-            latestRoles.map((role: any) => (
+            latestRoles.map((role) => (
               <p key={role.experienceId} className="text-muted-foreground">
                 {role.jobTitle} at {role.companyName}
                 {role.isCurrent ? ' (current)' : ''}
@@ -492,7 +492,7 @@ function CandidateSnapshot({ candidate }: { candidate: import('@/lib/services/pr
           {education.length === 0 ? (
             <p className="text-muted-foreground">None listed</p>
           ) : (
-            education.map((edu: any) => (
+            education.map((edu) => (
               <p key={edu.educationId} className="text-muted-foreground">
                 {edu.degree}
                 {edu.fieldOfStudy ? `, ${edu.fieldOfStudy}` : ''} · {edu.institutionName}

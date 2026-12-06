@@ -3,6 +3,8 @@
  * and, authoritatively, by every /api/v1/admin/** endpoint on the servers.
  */
 
+import type { CurrentPlan, AdminUser } from '@/lib/services/adminService';
+import type { CompanySubscription } from '@/lib/services/subscriptionService';
 import { useMemo, useState } from 'react';
 import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -78,6 +80,19 @@ const SECTIONS = [
   { to: 'reviews', label: 'Reviews', icon: MessageSquareWarning },
   { to: 'audit', label: 'Audit log', icon: ScrollText },
 ];
+
+/** A row of the admin jobs table (job-service admin endpoint). */
+interface AdminJobRow {
+  jobId: number;
+  jobTitle: string;
+  companyName?: string | null;
+  jobLocation?: string | null;
+  employmentType?: string | null;
+  jobStatus: string;
+  postedAt?: string | null;
+  applicationsCount?: number | null;
+}
+
 
 const fmtDate = (v?: string | null) => (v ? format(new Date(v), 'dd MMM yyyy') : '—');
 const totalPagesOf = (data: unknown) => (data as { totalPages?: number } | undefined)?.totalPages ?? 1;
@@ -377,8 +392,8 @@ function CompaniesSection() {
       ) : (
         <TableShell head={['Company', 'Administrator', 'Recruiters', 'Plan', 'Reviews', 'Joined', '']} empty={companies.length === 0}>
           {companies.map((c) => {
-            const plan = (plans as Record<string, any>)[String(c.companyId)];
-            const admin = (admins as Record<string, any>)[String(c.adminUserId)];
+            const plan = (plans as Record<string, CurrentPlan>)[String(c.companyId)];
+            const admin = (admins as Record<string, AdminUser>)[String(c.adminUserId)];
             return (
               <tr key={c.companyId} className="border-b border-border/60">
                 <td className="py-2">
@@ -458,7 +473,7 @@ function CompaniesSection() {
       <OnboardCompanyDialog open={onboarding} onOpenChange={setOnboarding} />
       <StartPlanDialog
         company={planFor}
-        currentPlanName={planFor ? (plans as Record<string, any>)[String(planFor.companyId)]?.planName : null}
+        currentPlanName={planFor ? (plans as Record<string, CurrentPlan>)[String(planFor.companyId)]?.planName : null}
         onClose={() => setPlanFor(null)}
       />
       <ResendInviteDialog company={inviteFor} onClose={() => setInviteFor(null)} />
@@ -475,7 +490,7 @@ function SubscriptionsSection() {
   const [status, setStatus] = useState('ACTIVE');
   const [page, setPage] = useState(0);
   const [cancelling, setCancelling] = useState<{ id: number; company?: string; plan: string } | null>(null);
-  const [editing, setEditing] = useState<{ subscription: any; companyName?: string } | null>(null);
+  const [editing, setEditing] = useState<{ subscription: CompanySubscription; companyName?: string } | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ['admin', 'subscriptions', status, page],
@@ -485,7 +500,7 @@ function SubscriptionsSection() {
         : { status: status === 'ALL' ? undefined : status, page, size: 20 },
     ),
   });
-  const rows = toArray<{ subscription: any; companyName?: string }>(data);
+  const rows = toArray<{ subscription: CompanySubscription; companyName?: string }>(data);
 
   const cancel = useMutation({
     mutationFn: ({ id, reason }: { id: number; reason: string }) => adminCancelSubscription(id, reason),
@@ -569,7 +584,7 @@ function UsersSection() {
         size: 20,
       }),
   });
-  const users = toArray<any>(data);
+  const users = toArray<AdminUser>(data);
 
   const setActive = useMutation({
     mutationFn: ({ id, active, reason }: { id: number; active: boolean; reason?: string }) => setUserActive(id, active, reason),
@@ -652,7 +667,7 @@ function JobsSection() {
     queryKey: ['admin', 'jobs', q, status, page],
     queryFn: () => searchAdminJobs({ q, status: status === 'ALL' ? undefined : status, page, size: 20 }),
   });
-  const jobs = toArray<any>(data);
+  const jobs = toArray<AdminJobRow>(data);
 
   const close = useMutation({
     mutationFn: ({ id, reason }: { id: number; reason: string }) => adminCloseJob(id, reason),
@@ -723,7 +738,7 @@ function ReviewsSection() {
     queryKey: ['admin', 'reviews', status, page],
     queryFn: () => searchReviews({ status, page, size: 20 }),
   });
-  const rows = toArray<{ review: any; companyName?: string }>(data);
+  const rows = toArray(data);
 
   const moderate = useMutation({
     mutationFn: ({ id, approve, note }: { id: number; approve: boolean; note?: string }) => moderateReview(id, approve, note),

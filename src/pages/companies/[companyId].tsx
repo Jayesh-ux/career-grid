@@ -36,7 +36,7 @@ export function CompanyDetailPage() {
   // Reviews are hidden until approved, so tell the author theirs is waiting instead of
   // showing "No reviews yet" (which invited a duplicate submission).
   const { data: myReviews = [] } = useMyReviews({ enabled: canReview });
-  const myReview = (myReviews as any[]).find((r) => r.companyId === id);
+  const myReview = myReviews.find((r) => r.companyId === id);
 
   if (isLoadingCompany) {
     return (
@@ -190,7 +190,7 @@ export function CompanyDetailPage() {
                         <Star className="h-4 w-4 fill-foreground text-foreground" />
                         <span className="font-bold">{Number(review.overallRating).toFixed(1)}</span>
                         <span className="text-muted-foreground">
-                          {[review.jobTitle, review.employmentStatus && label(review.employmentStatus), (review as any).reviewerName]
+                          {[review.jobTitle, review.employmentStatus && label(review.employmentStatus), review.reviewerName]
                             .filter(Boolean)
                             .join(' · ')}
                         </span>
@@ -201,11 +201,11 @@ export function CompanyDetailPage() {
                 <CardContent className="space-y-2">
                   <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                     {([
-                      ['Work-life balance', (review as any).workLifeBalance],
-                      ['Pay & benefits', (review as any).salaryBenefits],
-                      ['Career growth', (review as any).careerGrowth],
-                      ['Management', (review as any).management],
-                      ['Culture', (review as any).culture],
+                      ['Work-life balance', review.workLifeBalance],
+                      ['Pay & benefits', review.salaryBenefits],
+                      ['Career growth', review.careerGrowth],
+                      ['Management', review.management],
+                      ['Culture', review.culture],
                     ] as [string, number | undefined][])
                       .filter(([, value]) => value != null)
                       .map(([name, value]) => (

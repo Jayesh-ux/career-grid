@@ -40,7 +40,7 @@ export function TeamUsagePanel({ companyId, asPlatformAdmin = false }: { company
   // Everyone linked to the company, including recruiters with no seat or activity yet.
   const rows = useMemo<Row[]>(() => {
     const byId = new Map<number, TeamUsageRecruiter>((usage?.recruiters ?? []).map((r) => [r.employerId, r]));
-    const people: Row[] = employers.map((e: any) => ({
+    const people: Row[] = employers.map((e) => ({
       employerId: e.employerId as number,
       name: e.contactPersonName || `Recruiter #${e.employerId}`,
       designation: e.contactPersonDesignation as string | undefined,
@@ -101,7 +101,7 @@ export function TeamUsagePanel({ companyId, asPlatformAdmin = false }: { company
             .filter((r) => n(r.applications) > 0)
             .map((r) => ({
               label: r.name,
-              values: Object.fromEntries(STAGES.map((s) => [s.key, n((r as any)[s.key])])),
+              values: Object.fromEntries(STAGES.map((s) => [s.key, n((r as unknown as Record<string, unknown>)[s.key] as number | null | undefined)])),
             }))}
         />
         <TrendChart

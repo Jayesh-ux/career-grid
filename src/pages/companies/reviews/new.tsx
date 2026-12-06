@@ -3,6 +3,7 @@
  * Form to submit a review for a company using react-hook-form + zod.
  */
 
+import { getApiErrorMessage } from '@/lib/apiClient';
 import React from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
@@ -60,10 +61,8 @@ export function SubmitReviewPage() {
         showToast.success('Review submitted successfully! Pending approval.');
         navigate(`/companies/${id}`);
       },
-      onError: (error: any) => {
-        showToast.error(
-          error?.response?.data?.message || 'Failed to submit review'
-        );
+      onError: (error) => {
+        showToast.error(getApiErrorMessage(error, 'Failed to submit review'));
       },
     });
   };

@@ -63,7 +63,8 @@ export function CompaniesListPage() {
 
   // If your API returns page info under a different key, adapt this accordingly.
   // Spring's Page puts totalPages at the top level; newer PagedModel nests it under `page`.
-  const totalPages = (data as any)?.totalPages ?? (data as any)?.page?.totalPages ?? 1;
+  const paged = data as { totalPages?: number; page?: { totalPages?: number } } | undefined;
+  const totalPages = paged?.totalPages ?? paged?.page?.totalPages ?? 1;
   const displayCompanies = searchTerm.trim() ? filteredCompanies : companies;
 
   return (
@@ -106,9 +107,9 @@ export function CompaniesListPage() {
       ) : (
         <>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
-            {displayCompanies.map((company: any) => (
+            {displayCompanies.map((company) => (
               <CompanyCard
-                key={company?.companyId ?? company?.id ?? JSON.stringify(company)}
+                key={company.companyId}
                 company={company}
                 onViewDetails={(id: number | string) => navigate(`/companies/${id}`)}
               />

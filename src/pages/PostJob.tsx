@@ -470,7 +470,7 @@ export default function PostJob() {
                   Click to add a skill. Candidates searching by skill will find this job.
                 </p>
                 <div className="flex flex-wrap gap-2">
-                  {skillsCatalog.map((skill: any) => {
+                  {skillsCatalog.map((skill) => {
                     const selected = skills.some((s) => s.skillId === skill.skillId);
                     return (
                       <Badge
@@ -489,7 +489,7 @@ export default function PostJob() {
                 {skills.length > 0 && (
                   <div className="space-y-2 pt-2">
                     {skills.map((selected) => {
-                      const name = skillsCatalog.find((s: any) => s.skillId === selected.skillId)?.skillName;
+                      const name = skillsCatalog.find((s) => s.skillId === selected.skillId)?.skillName;
                       return (
                         <div key={selected.skillId} className="flex items-center gap-3">
                           <span className="w-40 text-sm">{name}</span>

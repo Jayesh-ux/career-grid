@@ -180,7 +180,7 @@ export function WorkExperiencePage() {
     }
   };
 
-  const handleEdit = (experience: any) => {
+  const handleEdit = (experience) => {
     setForm({
       companyName: experience.companyName ?? '',
       jobTitle: experience.jobTitle ?? '',
@@ -310,7 +310,7 @@ export function WorkExperiencePage() {
         </Card>
       ) : (
         <div className="space-y-4">
-          {experiences.map((experience: any) => (
+          {experiences.map((experience) => (
             <Card key={experience.experienceId}>
               <CardContent className="pt-6">
                 <div className="flex justify-between items-start">

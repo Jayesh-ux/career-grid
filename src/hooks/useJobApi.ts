@@ -62,7 +62,7 @@ export const useJobApi = () => {
     try {
       const result = await apiCall();
       return result;
-    } catch (err: any) {
+    } catch (err) {
       const errorMessage = err.response?.data?.message || err.message || 'An error occurred';
       setError(errorMessage);
       throw err;
@@ -117,7 +117,7 @@ export const useJobApi = () => {
       handleApiCall(() => getEmployerApplicationStats()),
 
     // Interviews
-    scheduleInterview: (applicationId: number, data: any) =>
+    scheduleInterview: (applicationId: number, data: Parameters<typeof scheduleInterview>[1]) =>
       handleApiCall(() => scheduleInterview(applicationId, data)),
     getInterviewDetails: (interviewId: number) =>
       handleApiCall(() => getInterviewDetails(interviewId)),
@@ -126,7 +126,7 @@ export const useJobApi = () => {
     getCandidateInterviews: (page = 0, size = 10) =>
       handleApiCall(() => getCandidateInterviews(page, size)),
     getUpcomingInterviews: () => handleApiCall(() => getUpcomingInterviews()),
-    updateInterview: (interviewId: number, data: any) =>
+    updateInterview: (interviewId: number, data: Parameters<typeof updateInterview>[1]) =>
       handleApiCall(() => updateInterview(interviewId, data)),
     cancelInterview: (interviewId: number, reason: string) =>
       handleApiCall(() => cancelInterview(interviewId, reason)),

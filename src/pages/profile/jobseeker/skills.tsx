@@ -52,17 +52,17 @@ export function SkillsPage() {
 
   // Derived data must be computed before the early returns below (Rules of Hooks).
   const categoryById = useMemo(
-    () => new Map(skillsCatalog.map((s: any) => [s.skillId, s.category as string | undefined])),
+    () => new Map(skillsCatalog.map((s) => [s.skillId, s.category as string | undefined])),
     [skillsCatalog]
   );
 
   // Get available skills not yet added, filtered by search
   const filteredSkills = useMemo(() => {
-    const mySkillIds = new Set(mySkills.map((s: any) => s.skillId));
+    const mySkillIds = new Set(mySkills.map((s) => s.skillId));
     const needle = searchTerm.toLowerCase();
     return skillsCatalog
-      .filter((s: any) => !mySkillIds.has(s.skillId))
-      .filter((skill: any) =>
+      .filter((s) => !mySkillIds.has(s.skillId))
+      .filter((skill) =>
         skill.skillName?.toLowerCase().includes(needle) ||
         skill.category?.toLowerCase().includes(needle)
       );
@@ -174,7 +174,7 @@ export function SkillsPage() {
                   <SelectValue placeholder={filteredSkills.length ? 'Choose a skill...' : 'No skills match your search'} />
                 </SelectTrigger>
                 <SelectContent>
-                  {filteredSkills.map((skill: any) => (
+                  {filteredSkills.map((skill) => (
                     <SelectItem key={skill.skillId} value={skill.skillId.toString()}>
                       <div>
                         <span>{skill.skillName}</span>
@@ -255,7 +255,7 @@ export function SkillsPage() {
           </Card>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {mySkills.map((skill: any) => (
+            {mySkills.map((skill) => (
               <Card key={skill.id} className="relative">
                 <CardContent className="pt-6">
                   <div className="flex justify-between items-start">
@@ -315,7 +315,7 @@ export function SkillsPage() {
           <CardContent>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {Array.from(
-                new Set(skillsCatalog.map((s: any) => s.category))
+                new Set(skillsCatalog.map((s) => s.category))
               ).map((category) => (
                 <button
                   key={category}
@@ -327,7 +327,7 @@ export function SkillsPage() {
                 >
                   <Badge variant={searchTerm === category ? 'default' : 'outline'}>{category || 'Other'}</Badge>
                   <p className="text-sm text-muted-foreground mt-1">
-                    {skillsCatalog.filter((s: any) => s.category === category).length} skills
+                    {skillsCatalog.filter((s) => s.category === category).length} skills
                   </p>
                 </button>
               ))}

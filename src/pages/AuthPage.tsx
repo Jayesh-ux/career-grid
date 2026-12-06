@@ -179,13 +179,10 @@ export default function AuthPage() {
   };
 
   // OTP verification handler
+  // Errors propagate to OtpModal, which shows them.
   const handleVerifyOtp = async (otp: string) => {
-    try {
-      await verifyOtp(otpEmail, otp, otpPurpose);
-      handleAuthSuccess();
-    } catch (error: any) {
-      throw error; // Re-throw to let OtpModal handle the error display
-    }
+    await verifyOtp(otpEmail, otp, otpPurpose);
+    handleAuthSuccess();
   };
 
   // Already signed in (e.g. opened /auth from a bookmark): no need for the forms.

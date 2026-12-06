@@ -176,7 +176,7 @@ export function EducationPage() {
     }
   };
 
-  const handleEdit = (education: any) => {
+  const handleEdit = (education) => {
     setForm({
       degree: education.degree ?? '',
       fieldOfStudy: education.fieldOfStudy ?? '',
@@ -309,7 +309,7 @@ export function EducationPage() {
         </Card>
       ) : (
         <div className="space-y-4">
-          {educations.map((education: any) => (
+          {educations.map((education) => (
             <Card key={education.educationId}>
               <CardContent className="pt-6">
                 <div className="flex justify-between items-start">

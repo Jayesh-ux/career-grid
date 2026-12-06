@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import type { AuthUser } from '@/context/AuthContext';
 import { contactHref } from '@/lib/contact';
 import { Link } from 'react-router-dom';
 import { useProfile } from '@/context/ProfileContext';
@@ -46,7 +47,7 @@ export default function Dashboard() {
   const { user, updateMe, requestEmailVerification, verifyUpdatedEmail, changePassword, deactivate, logout } = useAuth();
   const { jobseekerProfile, workExperience = [], education = [], skills = [], completionPercentage, refreshProfile } = useProfile();
   const profile = jobseekerProfile;
-  const isVerified = !!(user?.isVerified ?? (user as any)?.is_verified ?? false);
+  const isVerified = !!(user?.isVerified ?? (user as (AuthUser & { is_verified?: boolean }) | null)?.is_verified ?? false);
 
   // Determine user role
   const userRole = user?.userType || '';
@@ -157,6 +158,8 @@ export default function Dashboard() {
  * JOBSEEKER DASHBOARD
  * Displays profile, work experience, education, and skills
  */
+type ProfileState = ReturnType<typeof useProfile>;
+
 function JobseekerDashboard({
   profile,
   workExperience,
@@ -169,10 +172,10 @@ function JobseekerDashboard({
   requestingOtp,
   userRole,
 }: {
-  profile: any;
-  workExperience: any[];
-  education: any[];
-  skills: any[];
+  profile: ProfileState['jobseekerProfile'];
+  workExperience: NonNullable<ProfileState['workExperience']>;
+  education: NonNullable<ProfileState['education']>;
+  skills: NonNullable<ProfileState['skills']>;
   completionPercentage: number;
   isVerified: boolean;
   refreshProfile: () => void;
@@ -538,7 +541,7 @@ function JobseekerDashboard({
  * Shows the company-wide subscription the employer's seat entitles them to, along
  * with real posting usage. These tiles used to be hardcoded zeros.
  */
-function EmployerDashboard({ user }: { user: any }) {
+function EmployerDashboard({ user }: { user: AuthUser | null }) {
   const navigate = useNavigate();
   const { data: entitlement, isLoading } = useMyEntitlement();
   const { data: myCompanies = [] } = useMyCompanies();
@@ -731,7 +734,7 @@ function EmployerDashboard({ user }: { user: any }) {
  * ADMIN DASHBOARD
  * Displays system administration controls
  */
-function AdminDashboard({ user }: { user: any }) {
+function AdminDashboard({ user }: { user: AuthUser | null }) {
   const navigate = useNavigate();
   return (
     <Card className="bg-card">
@@ -762,7 +765,7 @@ function AdminDashboard({ user }: { user: any }) {
  * GENERIC DASHBOARD
  * Fallback for unrecognized roles
  */
-function GenericDashboard({ user }: { user: any }) {
+function GenericDashboard({ user }: { user: AuthUser | null }) {
   return (
     <Card className="bg-card">
       <CardContent className="p-6">
@@ -786,7 +789,7 @@ function AccountSettingsCard({
   onDeactivate,
   onLogout,
 }: {
-  user: any;
+  user: AuthUser | null;
   onUpdateUser: (data: { name?: string; phone?: string }) => Promise<void>;
   onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   onDeactivate: (password: string, reason?: string) => Promise<void>;

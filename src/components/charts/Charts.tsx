@@ -329,7 +329,7 @@ export function StackedBars({
       empty={empty}
       table={{
         columns: ['', ...categories.map((c) => c.label), 'Total'],
-        rows: data.map((d) => [d.label, ...categories.map((c) => Number((d as any)[c.key] || 0)), d.total]),
+        rows: data.map((d) => [d.label, ...categories.map((c) => Number((d as unknown as Record<string, unknown>)[c.key] || 0)), d.total]),
       }}
     >
       <Legend items={categories.map((c, i) => ({ label: c.label, color: SERIES[i] }))} />

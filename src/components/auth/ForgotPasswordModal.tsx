@@ -86,7 +86,7 @@ export function ForgotPasswordModal({ isOpen, onClose, onSuccess, initialEmail =
       showToast.success(response.message || `OTP sent to ${email}`);
       setStep('otp');
       setCooldown(60);
-    } catch (error: any) {
+    } catch (error) {
       showToast.error(error.response?.data?.message || 'Failed to send OTP');
     } finally {
       setIsLoading(false);
@@ -108,7 +108,7 @@ export function ForgotPasswordModal({ isOpen, onClose, onSuccess, initialEmail =
       setResetToken(response.resetToken);
       showToast.success(response.message || 'OTP verified successfully');
       setStep('newPassword');
-    } catch (error: any) {
+    } catch (error) {
       showToast.error(error.response?.data?.message || 'Invalid or expired OTP');
     } finally {
       setIsLoading(false);
@@ -137,7 +137,7 @@ export function ForgotPasswordModal({ isOpen, onClose, onSuccess, initialEmail =
         onSuccess();
         handleClose();
       }, 1500);
-    } catch (error: any) {
+    } catch (error) {
       showToast.error(error.response?.data?.message || 'Failed to reset password');
     } finally {
       setIsLoading(false);
@@ -152,7 +152,7 @@ export function ForgotPasswordModal({ isOpen, onClose, onSuccess, initialEmail =
       showToast.success(response.message || `New code sent to ${email}`);
       setOtp('');
       setCooldown(60);
-    } catch (error: any) {
+    } catch (error) {
       showToast.error(error.response?.data?.message || 'Could not send a new code');
     } finally {
       setIsLoading(false);
