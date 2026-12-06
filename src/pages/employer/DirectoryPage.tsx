@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Lock, Mail, Phone, Search, Unlock, UserRound } from 'lucide-react';
+import { Lock, Mail, Phone, Search, Unlock, UserPlus, UserRound } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -33,6 +33,7 @@ import { formatExperienceMonths, label } from '@/lib/labels';
 import { formatSalaryRange } from '@/lib/jobDisplay';
 import { contactHref } from '@/lib/contact';
 import { getMyJobs } from '@/lib/services/jobService';
+import { addTalentCandidate } from '@/lib/services/talentService';
 import {
   getDirectoryUsage,
   searchDirectory,
@@ -251,7 +252,7 @@ function CandidateCard({ card: c, remaining }: { card: DirectoryCard; remaining:
             <div className="flex flex-wrap gap-1.5">{c.skills.map((s) => <Badge key={s} variant="outline" className="font-normal">{s}</Badge>)}</div>
           )}
           {matchOpen && c.match && <MatchBreakdown match={c.match} />}
-          {details && <UnlockedDetails d={details} />}
+          {details && <UnlockedDetails d={details} headline={c.headline} />}
         </CardContent>
       </Card>
 
@@ -276,12 +277,43 @@ function CandidateCard({ card: c, remaining }: { card: DirectoryCard; remaining:
   );
 }
 
-function UnlockedDetails({ d }: { d: UnlockedCandidate }) {
+function UnlockedDetails({ d, headline }: { d: UnlockedCandidate; headline: string | null }) {
+  const queryClient = useQueryClient();
+  const [saved, setSaved] = useState(false);
+  const fullName = d.name || [d.profile.firstName, d.profile.lastName].filter(Boolean).join(' ');
+  const save = useMutation({
+    // Same path as adding someone by hand: they get the usual "you were added" email with an opt-out link.
+    mutationFn: () => addTalentCandidate({
+      fullName,
+      mobile: d.phone ?? '',
+      email: d.email ?? undefined,
+      currentTitle: headline ?? undefined,
+      location: d.profile.currentLocation ?? undefined,
+    }, null, true),
+    onSuccess: (res) => {
+      setSaved(true);
+      queryClient.invalidateQueries({ queryKey: ['talent'] });
+      showToast.success(res.outcome === 'UPDATED' ? 'Already in your talent pool; details refreshed' : 'Added to your talent pool');
+    },
+    onError: (err) => showToast.error(getApiErrorMessage(err, 'Could not add them to your talent pool')),
+  });
+  const canSave = Boolean(fullName && d.phone);
+
   return (
     <div className="space-y-3 rounded-md border bg-background p-4 text-sm">
-      <div className="flex flex-wrap gap-x-6 gap-y-1">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         {d.email && <a href={`mailto:${d.email}`} className="inline-flex items-center gap-1.5 link-draw"><Mail className="h-4 w-4" /> {d.email}</a>}
         {d.phone && <a href={`tel:${d.phone}`} className="inline-flex items-center gap-1.5 link-draw"><Phone className="h-4 w-4" /> {d.phone}</a>}
+        <Button
+          size="sm"
+          variant="outline"
+          className="ml-auto"
+          disabled={!canSave || saved || save.isPending}
+          title={canSave ? undefined : 'A name and phone number are needed to add someone to the talent pool'}
+          onClick={() => save.mutate()}
+        >
+          <UserPlus className="h-4 w-4" /> {saved ? 'In your talent pool' : save.isPending ? 'Saving…' : 'Save to talent pool'}
+        </Button>
       </div>
       {d.profile.bio && <p className="text-muted-foreground">{d.profile.bio}</p>}
       {d.experience.length > 0 && (

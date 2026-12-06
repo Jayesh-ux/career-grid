@@ -67,6 +67,11 @@ export const getContactForApplication = async (applicationId: number): Promise<M
 export const sendMessage = async (data: SendMessageRequest): Promise<MessageResponse> =>
   (await jobApi.post<MessageResponse>('/api/v1/messages', data)).data;
 
+/** Deletes the conversation for you only; the other person keeps it. New messages bring it back. */
+export const deleteConversationForMe = async (otherUserId: number): Promise<void> => {
+  await jobApi.delete(`/api/v1/messages/conversation/${otherUserId}`);
+};
+
 export const markConversationRead = async (otherUserId: number): Promise<void> => {
   await jobApi.patch(`/api/v1/messages/conversation/${otherUserId}/read`);
 };

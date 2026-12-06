@@ -15,7 +15,17 @@ import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, isSameDay } from 'date-fns';
 import { toast } from 'sonner';
-import { ArrowLeft, MessageSquare, Search, Send } from 'lucide-react';
+import { ArrowLeft, MessageSquare, Search, Send, Trash2 } from 'lucide-react';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -28,6 +38,7 @@ import {
   getConversation,
   getConversations,
   markConversationRead,
+  deleteConversationForMe,
   searchMessages,
   sendMessage,
   type ConversationResponse,
@@ -231,6 +242,17 @@ interface ThreadProps {
 function Thread({ otherUserId, myUserId, name, jobTitle, applicationId, exists, onBack, onChanged }: ThreadProps) {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const remove = useMutation({
+    mutationFn: () => deleteConversationForMe(otherUserId),
+    onSuccess: () => {
+      setConfirmDelete(false);
+      toast.success('Conversation deleted');
+      onChanged();
+      onBack();
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, 'Could not delete the conversation')),
+  });
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const { data, isLoading, isError, error } = useQuery({
@@ -281,11 +303,31 @@ function Thread({ otherUserId, myUserId, name, jobTitle, applicationId, exists, 
           <ArrowLeft className="h-5 w-5" />
         </Button>
         <Avatar name={otherName} />
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <p className="truncate font-medium">{otherName}</p>
           {jobTitle && <p className="truncate text-xs text-muted-foreground">About: {jobTitle}</p>}
         </div>
+        {messages.length > 0 && (
+          <Button variant="ghost" size="icon" aria-label="Delete conversation" onClick={() => setConfirmDelete(true)}>
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        )}
       </header>
+
+      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this conversation?</AlertDialogTitle>
+            <AlertDialogDescription>
+              It's removed for you only; {otherName} keeps their copy. If either of you sends a new message, the conversation comes back with just the new messages.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={(e) => { e.preventDefault(); remove.mutate(); }} disabled={remove.isPending}>Delete</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <div className="min-h-0 flex-1 overflow-y-auto bg-background/40 px-3 py-4 sm:px-5" aria-live="polite">
         {isLoading ? (
