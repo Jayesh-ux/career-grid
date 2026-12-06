@@ -177,7 +177,7 @@ export default function JobDetail() {
                 <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
                   <div>
                     <h1 className="text-4xl sm:text-5xl leading-[1.08]">{job.jobTitle}</h1>
-                    <p className="text-muted-foreground mt-1 flex items-center gap-2">
+                    <div className="text-muted-foreground mt-1 flex items-center gap-2">
                       <Building2 className="h-4 w-4" />
                       {job.companyName || 'Confidential'}
                       {job.employerVerified && (
@@ -190,7 +190,7 @@ export default function JobDetail() {
                           Verified recruiter
                         </Badge>
                       )}
-                    </p>
+                    </div>
                   </div>
                   <div className="flex gap-2">
                     {!isEmployer && (

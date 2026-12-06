@@ -56,7 +56,7 @@ export default function Pricing() {
                 ) : employerProfile?.companyId ? (
                   <>You're on FREE: your company has no plan yet, or you don't have a seat on it. Ask your administrator.</>
                 ) : (
-                  <>You're on FREE ({formatLimit(entitlement.jobPostingLimit)} active jobs). Get in touch to set your company up on a plan.</>
+                  <>You're on FREE ({formatLimit(entitlement.jobPostingLimit)} active jobs). Plans are for companies, so independent recruiters stay on FREE. Setting up a company? Get in touch.</>
                 )}
               </span>
               <Button size="sm" variant="outline" asChild>
